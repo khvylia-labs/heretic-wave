@@ -5,10 +5,12 @@ import json
 import platform
 import random
 import shutil
+from collections.abc import Mapping
 from dataclasses import asdict
 from enum import IntEnum
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, Literal, TypedDict, cast
+from urllib.error import URLError
 from urllib.request import urlopen
 
 import cpuinfo
@@ -30,6 +32,137 @@ from .system import (
     get_requirements_dict,
 )
 from .utils import ask_if_unset, print
+
+SUPPORTED_REPRODUCE_VERSIONS = frozenset({"4"})
+REPRODUCE_MIGRATION_GUIDE = "docs/reproducibility_compatibility.md"
+
+
+class _ReproductionManifestV4Required(TypedDict):
+    """The machine-readable reproduction manifest; distinct from Optuna journals."""
+
+    version: Literal["4"]
+    timestamp: str
+    environment: dict[str, Any]
+    settings: dict[str, Any]
+    parameters: dict[str, Any]
+    scores: list[dict[str, Any]]
+    hashes: dict[str, str]
+
+
+class ReproductionManifestV4(_ReproductionManifestV4Required, total=False):
+    system: dict[str, Any]
+
+
+class ReproductionFormatError(ValueError):
+    """A local or downloaded reproduction file is malformed or unsupported."""
+
+
+def _validate_reproduction_manifest(value: Any, source: str) -> ReproductionManifestV4:
+    if not isinstance(value, dict):
+        raise ReproductionFormatError(
+            f"'{source}' is not a reproduce.json manifest: expected a JSON object. "
+            "Optuna journal files use a separate format and cannot be passed to --reproduce."
+        )
+
+    file_version = value.get("version")
+    if file_version is None:
+        raise ReproductionFormatError(
+            f"'{source}' has no reproduce.json format version and is not a supported manifest. "
+            "Optuna study journals use a separate format and cannot be passed to --reproduce. "
+            f"See {REPRODUCE_MIGRATION_GUIDE}."
+        )
+    if (
+        not isinstance(file_version, str)
+        or file_version not in SUPPORTED_REPRODUCE_VERSIONS
+    ):
+        raise ReproductionFormatError(
+            f"Unsupported reproduce.json format version {file_version!r} in '{source}'. "
+            "This Heretic Wave release supports version 4. See "
+            f"{REPRODUCE_MIGRATION_GUIDE} for the migration path."
+        )
+
+    problems: list[str] = []
+    required_types: dict[str, type] = {
+        "timestamp": str,
+        "environment": dict,
+        "settings": dict,
+        "parameters": dict,
+        "scores": list,
+        "hashes": dict,
+    }
+    for field, expected_type in required_types.items():
+        if not isinstance(value.get(field), expected_type):
+            problems.append(f"{field} must be {expected_type.__name__}")
+
+    environment = value.get("environment")
+    if isinstance(environment, dict):
+        for field, expected_type in {
+            "heretic": dict,
+            "pytorch_version": str,
+            "requirements": dict,
+        }.items():
+            if not isinstance(environment.get(field), expected_type):
+                problems.append(f"environment.{field} must be {expected_type.__name__}")
+        heretic = environment.get("heretic")
+        if isinstance(heretic, dict):
+            if not isinstance(heretic.get("version"), str):
+                problems.append("environment.heretic.version must be str")
+            metadata = heretic.get("metadata")
+            if not isinstance(metadata, dict):
+                problems.append("environment.heretic.metadata must be dict")
+            elif metadata.get("type") not in (None, "pypi", "git", "local"):
+                problems.append("environment.heretic.metadata.type is unsupported")
+            elif metadata.get("type") == "git":
+                for field in ("url", "commit_hash"):
+                    if not isinstance(metadata.get(field), str):
+                        problems.append(
+                            f"environment.heretic.metadata.{field} must be str for git installs"
+                        )
+
+    settings = value.get("settings")
+    if isinstance(settings, dict) and not isinstance(settings.get("model"), str):
+        problems.append("settings.model must be str")
+
+    system = value.get("system")
+    if system is not None:
+        if not isinstance(system, dict):
+            problems.append("system must be dict when present")
+        else:
+            for section in ("python", "os", "cpu", "accelerators"):
+                if not isinstance(system.get(section), dict):
+                    problems.append(f"system.{section} must be dict")
+            for section, field in (
+                ("python", "version"),
+                ("os", "platform"),
+                ("cpu", "brand"),
+                ("accelerators", "type"),
+            ):
+                part = system.get(section)
+                if isinstance(part, dict) and field not in part:
+                    problems.append(f"system.{section}.{field} is required")
+            accelerators = system.get("accelerators")
+            if isinstance(accelerators, dict) and accelerators.get("type"):
+                for field in ("api_name", "api_version", "driver_version", "devices"):
+                    if field not in accelerators:
+                        problems.append(f"system.accelerators.{field} is required")
+                devices = accelerators.get("devices")
+                if isinstance(devices, list):
+                    for index, device in enumerate(devices):
+                        if not isinstance(device, dict) or "name" not in device:
+                            problems.append(
+                                f"system.accelerators.devices[{index}].name is required"
+                            )
+                else:
+                    problems.append("system.accelerators.devices must be list")
+
+    if problems:
+        details = "; ".join(problems)
+        raise ReproductionFormatError(
+            f"Invalid reproduce.json version 4 in '{source}': {details}. "
+            f"See {REPRODUCE_MIGRATION_GUIDE} for the version 4 schema."
+        )
+
+    return cast(ReproductionManifestV4, value)
 
 
 def collect_reproducibles(path: str):
@@ -112,20 +245,44 @@ def collect_reproducibles(path: str):
     print(f"Already stored: [bold]{found - downloaded}[/] files")
 
 
-def load_reproduction_information(path: str) -> dict[str, Any]:
-    if path.lower().startswith(("http://", "https://")):
-        # The path is a URL on the web.
+def load_reproduction_information(path: str) -> ReproductionManifestV4:
+    source = path
+    try:
+        if path.lower().startswith(("http://", "https://")):
+            # Obtain raw download URL.
+            path = path.replace("/blob/", "/raw/")  # Hugging Face, GitHub
+            path = path.replace("/src/branch/", "/raw/branch/")  # Codeberg
+            json_str = urlopen(path).read().decode("utf-8")
+        else:
+            json_str = Path(path).read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError, URLError) as error:
+        raise ReproductionFormatError(
+            f"Could not read reproduction file '{source}': {error}"
+        ) from error
 
-        # Obtain raw download URL.
-        path = path.replace("/blob/", "/raw/")  # Hugging Face, GitHub
-        path = path.replace("/src/branch/", "/raw/branch/")  # Codeberg
+    try:
+        value = json.loads(json_str)
+    except json.JSONDecodeError as error:
+        raise ReproductionFormatError(
+            f"Invalid JSON in '{source}' at line {error.lineno}, column {error.colno}: "
+            f"{error.msg}. Check this file against {REPRODUCE_MIGRATION_GUIDE}."
+        ) from error
 
-        json_str = urlopen(path).read().decode("utf-8")
-    else:
-        # The path is (assumed to be) a local file system path.
-        json_str = Path(path).read_text(encoding="utf-8")
+    return _validate_reproduction_manifest(value, source)
 
-    return json.loads(json_str)
+
+def normalize_reproduction_requirements(
+    reproduction_information: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Return comparison requirements without changing historical manifest data."""
+    environment = reproduction_information["environment"]
+    original_requirements = dict(environment["requirements"])
+    original_requirements.pop("heretic-llm", None)
+    original_requirements["heretic-wave"] = format_version_information(
+        environment["heretic"]
+    )
+    original_requirements["torch"] = environment["pytorch_version"]
+    return original_requirements
 
 
 class MismatchSeverity(IntEnum):
@@ -194,7 +351,7 @@ def format_version_information(version_information: dict[str, Any]) -> str:
 
 def check_environment(
     settings: Settings,
-    reproduction_information: dict[str, Any],
+    reproduction_information: Mapping[str, Any],
 ) -> bool | None:
     mismatch_severity: MismatchSeverity | None = None
 
@@ -295,15 +452,10 @@ def check_environment(
     )
     requirements["torch"] = torch.__version__
 
-    original_requirements = reproduction_information["environment"]["requirements"]
-    # Normalize manifests created before the fork changed its distribution name.
-    original_requirements.pop("heretic-llm", None)
-    original_requirements["heretic-wave"] = format_version_information(
-        reproduction_information["environment"]["heretic"]
+    # Keep the recorded requirements intact; compare through a normalized copy.
+    original_requirements = normalize_reproduction_requirements(
+        reproduction_information
     )
-    original_requirements["torch"] = reproduction_information["environment"][
-        "pytorch_version"
-    ]
 
     package_names = sorted(requirements.keys() | original_requirements.keys())
 

@@ -1,0 +1,2 @@
+model = "tiny-random/gemma-3"
+plot_residuals = true

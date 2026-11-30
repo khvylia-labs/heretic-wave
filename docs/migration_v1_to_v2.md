@@ -65,3 +65,25 @@ This includes the following settings:
 ## Rename `[good_evaluation_prompts]` to `[scorer.KLDivergence.prompts]`
 
 KL divergence is now computed by a scorer plugin.
+
+
+## Preserve the original file
+
+Before editing a Heretic 1.x configuration, keep an untouched copy:
+
+```sh
+cp config.toml config.v1.backup.toml
+```
+
+Edit `config.toml` according to the sections above. Heretic Wave does not rewrite
+the source file during loading. TOML files have no embedded format version, so
+Wave identifies the listed incompatible Heretic 1.x keys and reports their names
+and the migration guide path. A current Wave TOML file may omit settings and use
+their defaults; plugin-specific `[scorer.*]` and `[modifier.*]` tables remain
+supported.
+
+Examples used by the compatibility checks are in
+[`tests/fixtures/compatibility/`](../tests/fixtures/compatibility/):
+`supported_older_config.toml` is an older, supported minimal Wave config,
+`heretic_1x_config.toml` contains an incompatible removed setting, and
+`malformed_config.toml` demonstrates a TOML syntax error.

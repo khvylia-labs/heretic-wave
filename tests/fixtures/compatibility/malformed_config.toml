@@ -1,0 +1,2 @@
+model = "tiny-random/gemma-3"
+n_trials = [1, 2

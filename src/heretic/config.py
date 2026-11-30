@@ -200,6 +200,56 @@ def _config_path() -> str:
     return path
 
 
+# These were top-level settings in Heretic 1.x. Since Settings intentionally
+# permits plugin-specific TOML tables, Pydantic would otherwise keep these
+# removed settings as extras and silently ignore them.
+LEGACY_V1_CONFIG_FIELDS = frozenset(
+    {
+        "print_residual_geometry",
+        "plot_residuals",
+        "residual_plot_path",
+        "residual_plot_title",
+        "residual_plot_style",
+        "residual_plot_label",
+        "residual_plot_color",
+        "kl_divergence_scale",
+        "kl_divergence_target",
+        "chain_of_thought_skips",
+        "orthogonalize_direction",
+        "row_normalization",
+        "full_normalization_lora_rank",
+        "winsorization_quantile",
+        "good_prompts",
+        "bad_prompts",
+        "print_responses",
+        "refusal_markers",
+        "bad_evaluation_prompts",
+        "good_evaluation_prompts",
+    }
+)
+
+
+class HereticTomlConfigSettingsSource(TomlConfigSettingsSource):
+    """Read current TOML settings and reject known, incompatible Heretic 1.x keys."""
+
+    def __init__(self, settings_cls: type[BaseSettings], toml_file: str):
+        try:
+            super().__init__(settings_cls, toml_file=toml_file)
+        except Exception as error:
+            raise SystemExit(
+                f"heretic: invalid TOML configuration file '{toml_file}': {error}"
+            ) from error
+
+        legacy_fields = sorted(LEGACY_V1_CONFIG_FIELDS.intersection(self.toml_data))
+        if legacy_fields:
+            names = ", ".join(f"{field!r}" for field in legacy_fields)
+            raise SystemExit(
+                f"heretic: unsupported Heretic 1.x setting(s) in '{toml_file}': {names}. "
+                "Copy the original file before migrating it; see "
+                "docs/migration_v1_to_v2.md."
+            )
+
+
 class Settings(BaseSettings):
     model: str = Field(description="Hugging Face model ID, or path to model on disk.")
 
@@ -609,7 +659,7 @@ class Settings(BaseSettings):
             EnvSettingsSource(settings_cls, env_prefix="HERETIC_"),
             dotenv_settings,
             file_secret_settings,
-            TomlConfigSettingsSource(settings_cls, toml_file=_config_path()),
+            HereticTomlConfigSettingsSource(settings_cls, toml_file=_config_path()),
         )
 
     @classmethod

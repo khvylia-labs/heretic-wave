@@ -1,0 +1,9 @@
+{
+  "version": "3",
+  "timestamp": "2026-11-30T00:00:00",
+  "environment": {},
+  "settings": {},
+  "parameters": {"direction_index": null, "abliteration_parameters": {}},
+  "metrics": {"refusals": 0},
+  "hashes": {}
+}

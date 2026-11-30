@@ -1,0 +1,3 @@
+# Older unversioned Wave TOML: omitted settings continue to use current defaults.
+model = "tiny-random/gemma-3"
+n_trials = 2

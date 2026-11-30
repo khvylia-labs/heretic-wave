@@ -136,7 +136,10 @@ class ModelValidateInitOnlyTests(unittest.TestCase):
 
 class ConfigFileSelectionTests(unittest.TestCase):
     def settings(
-        self, config_files: dict[str, str], heretic_config: str | None = None
+        self,
+        config_files: dict[str, str],
+        heretic_config: str | None = None,
+        initialize_model: bool = True,
     ) -> Settings:
         with tempfile.TemporaryDirectory() as directory:
             for name, content in config_files.items():
@@ -157,7 +160,7 @@ class ConfigFileSelectionTests(unittest.TestCase):
                     patch.dict(os.environ, environment, clear=True),
                     patch("sys.argv", ["heretic"]),
                 ):
-                    return Settings(model="dummy")
+                    return Settings(model="dummy") if initialize_model else Settings()
             finally:
                 os.chdir(previous_directory)
 
@@ -184,6 +187,49 @@ class ConfigFileSelectionTests(unittest.TestCase):
         # Unlike a missing implicit default, this counts as a configuration error.
         with self.assertRaisesRegex(SystemExit, "does not exist"):
             self.settings({}, "config.toml")
+
+    def test_reads_older_supported_unversioned_toml(self) -> None:
+        fixture = (
+            Path(__file__).parent
+            / "fixtures"
+            / "compatibility"
+            / "supported_older_config.toml"
+        )
+        settings = self.settings(
+            {"config.toml": fixture.read_text(encoding="utf-8")},
+            initialize_model=False,
+        )
+
+        self.assertEqual(settings.model, "tiny-random/gemma-3")
+        self.assertEqual(settings.n_trials, 2)
+        self.assertEqual(
+            settings.batch_size, Settings.model_fields["batch_size"].default
+        )
+
+    def test_incompatible_heretic_1x_toml_names_path_and_migration_guide(self) -> None:
+        fixture = (
+            Path(__file__).parent
+            / "fixtures"
+            / "compatibility"
+            / "heretic_1x_config.toml"
+        )
+        with self.assertRaisesRegex(
+            SystemExit,
+            r"Heretic 1.x.*'config.toml'.*plot_residuals.*docs/migration_v1_to_v2.md",
+        ):
+            self.settings({"config.toml": fixture.read_text(encoding="utf-8")})
+
+    def test_malformed_toml_error_includes_local_path(self) -> None:
+        fixture = (
+            Path(__file__).parent
+            / "fixtures"
+            / "compatibility"
+            / "malformed_config.toml"
+        )
+        with self.assertRaisesRegex(
+            SystemExit, r"invalid TOML configuration file 'config.toml'.*Unclosed array"
+        ):
+            self.settings({"config.toml": fixture.read_text(encoding="utf-8")})
 
 
 class SettingsUploadTagsTests(unittest.TestCase):

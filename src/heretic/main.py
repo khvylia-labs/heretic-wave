@@ -92,6 +92,7 @@ from .model import Model, get_model_class
 from .modifier import load_and_init_modifiers
 from .plugin import Context, is_builtin_plugin
 from .reproduce import (
+    ReproductionFormatError,
     check_environment,
     collect_reproducibles,
     load_reproduction_information,
@@ -247,15 +248,10 @@ def run():
     if settings.reproduce is not None:
         print(f"Loading reproduction information from [bold]{settings.reproduce}[/]...")
         # FIXME: "Reproduction"/"reproducibility" name inconsistency!
-        reproduction_information = load_reproduction_information(settings.reproduce)
-
-        if reproduction_information["version"] != "4":
-            print(
-                f"[red]Unsupported file format version: [bold]{reproduction_information['version']}[/].[/] "
-                "This version of Heretic reads version 4 (plugin-based) reproduce.json files. "
-                "Older files were produced before the introduction of the plugin system and are not supported. "
-                "Please install Heretic 1.4 to use these files."
-            )
+        try:
+            reproduction_information = load_reproduction_information(settings.reproduce)
+        except ReproductionFormatError as error:
+            print(f"[red]{escape(str(error))}[/]")
             return
 
         if not check_environment(settings, reproduction_information):

@@ -316,6 +316,17 @@ If you use Heretic for your research, please cite it using the following BibTeX 
 ```
 
 
+## Виконання задачі
+
+Before changing the repository for a task:
+
+1. Read the task and confirm that each named prerequisite result exists and supports the requested work.
+2. Record the current branch, commit, and worktree state; preserve unrelated changes.
+3. Use the task's starting points and acceptance criteria to choose focused checks.
+4. Run the relevant checks after editing. Mark model, hardware, network, or owner-data checks as unverified when those inputs are unavailable.
+5. Report the changed paths, checks that ran, and any remaining unverified part.
+
+
 ## License
 
 Copyright &copy; 2025-2026  Philipp Emanuel Weidmann (<pew@worldwidemann.com>) + contributors
