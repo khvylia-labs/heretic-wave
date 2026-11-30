@@ -3,9 +3,14 @@
 
 """Callable run engine, independent of the interactive CLI and ML libraries."""
 
+import json
+import os
+import shutil
+import tempfile
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from enum import Enum
+from pathlib import Path
 from typing import Any, Generic, Protocol, TypeVar
 
 SettingsT = TypeVar("SettingsT")
@@ -246,6 +251,78 @@ class LocalExportResult:
     strategy: Any
 
 
+def _validate_export_directory(directory: Path, adapter: bool) -> None:
+    """Reject an export unless it contains a model config and usable weights."""
+
+    config_name = "adapter_config.json" if adapter else "config.json"
+    config_path = directory / config_name
+    try:
+        config = json.loads(config_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as error:
+        raise RuntimeError(
+            f"Export is incomplete: '{config_name}' is missing or invalid."
+        ) from error
+    if not isinstance(config, dict) or not config:
+        raise RuntimeError(f"Export is incomplete: '{config_name}' is empty.")
+
+    if adapter:
+        weight_patterns = ("adapter_model*.safetensors", "adapter_model*.bin")
+        index_patterns = ("adapter_model*.index.json",)
+    else:
+        weight_patterns = (
+            "model.safetensors",
+            "model-*.safetensors",
+            "pytorch_model.bin",
+            "pytorch_model-*.bin",
+        )
+        index_patterns = (
+            "model.safetensors.index.json",
+            "pytorch_model.bin.index.json",
+        )
+
+    weight_files = {
+        file_path
+        for pattern in weight_patterns
+        for file_path in directory.glob(pattern)
+    }
+    index_files = {
+        file_path for pattern in index_patterns for file_path in directory.glob(pattern)
+    }
+
+    if any(
+        not file_path.is_file() or file_path.stat().st_size == 0
+        for file_path in weight_files
+    ):
+        raise RuntimeError("Export is incomplete: a model weight file is empty.")
+
+    for index_path in index_files:
+        try:
+            index = json.loads(index_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as error:
+            raise RuntimeError(
+                f"Export is incomplete: '{index_path.name}' is invalid."
+            ) from error
+        weight_map = index.get("weight_map") if isinstance(index, dict) else None
+        if not isinstance(weight_map, dict) or not weight_map:
+            raise RuntimeError(
+                f"Export is incomplete: '{index_path.name}' has no weight map."
+            )
+        for shard_name in set(weight_map.values()):
+            if not isinstance(shard_name, str) or Path(shard_name).name != shard_name:
+                raise RuntimeError(
+                    f"Export is incomplete: '{index_path.name}' has an invalid shard path."
+                )
+            shard_path = directory / shard_name
+            if not shard_path.is_file() or shard_path.stat().st_size == 0:
+                raise RuntimeError(
+                    f"Export is incomplete: weight shard '{shard_name}' is missing or empty."
+                )
+
+    if not weight_files and not index_files:
+        expected = "adapter_model weights" if adapter else "model weights"
+        raise RuntimeError(f"Export is incomplete: no {expected} were written.")
+
+
 def export_local_model(
     model: Any,
     destination: str,
@@ -254,23 +331,53 @@ def export_local_model(
     release_memory: Callable[[], None],
     adapter_strategy: Any,
 ) -> LocalExportResult:
-    """Save an adapter or merged model with the same tokenizer and processor behavior as the CLI."""
+    """Publish a complete local export atomically without replacing an existing path."""
 
-    if strategy == adapter_strategy:
-        model.model.save_pretrained(
-            destination,
-            max_shard_size=max_shard_size,
+    destination_path = Path(destination)
+    if not destination_path.name:
+        raise ValueError("An export destination must name a directory.")
+
+    destination_path.parent.mkdir(parents=True, exist_ok=True)
+    if os.path.lexists(destination_path):
+        raise FileExistsError(
+            f"Export destination '{destination}' already exists; it was preserved."
         )
-    else:
-        merged_model = model.get_merged_model()
-        merged_model.save_pretrained(
-            destination,
-            max_shard_size=max_shard_size,
+
+    staging_path = Path(
+        tempfile.mkdtemp(
+            prefix=f".{destination_path.name}.tmp-",
+            dir=destination_path.parent,
         )
-        del merged_model
-        release_memory()
-        model.tokenizer.save_pretrained(destination)
-        if model.processor is not None:
-            model.processor.save_pretrained(destination)
+    )
+    try:
+        if strategy == adapter_strategy:
+            model.model.save_pretrained(
+                str(staging_path),
+                max_shard_size=max_shard_size,
+            )
+        else:
+            merged_model = model.get_merged_model()
+            merged_model.save_pretrained(
+                str(staging_path),
+                max_shard_size=max_shard_size,
+            )
+            del merged_model
+            release_memory()
+            model.tokenizer.save_pretrained(str(staging_path))
+            if model.processor is not None:
+                model.processor.save_pretrained(str(staging_path))
+
+        _validate_export_directory(staging_path, adapter=strategy == adapter_strategy)
+        try:
+            os.rename(staging_path, destination_path)
+        except OSError as error:
+            if os.path.lexists(destination_path):
+                raise FileExistsError(
+                    f"Export destination '{destination}' already exists; it was preserved."
+                ) from error
+            raise
+    finally:
+        if staging_path.exists():
+            shutil.rmtree(staging_path)
 
     return LocalExportResult(destination=destination, strategy=strategy)
