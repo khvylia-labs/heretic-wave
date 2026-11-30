@@ -24,10 +24,10 @@ current `HEAD`.
 | --- | --- | --- |
 | Source identity assertions | PASS | Parsed `pyproject.toml` and checked the distribution name, both console entry points, README fork URL, CLI version lookup, and runtime distribution name. |
 | Commit presence | PASS | `e5b40b7` is an ancestor of the current `HEAD`. |
-| Installed `heretic-wave` entry point | NOT VERIFIED | The local `.venv` has stale `heretic-llm` metadata, not `heretic-wave`. |
-| Wheel build | NOT VERIFIED | Offline `uv build --wheel` cannot resolve the build requirement `uv-build>=0.12.21,<0.13.0`; it is not cached and network access is disabled. |
+| Installed package metadata | PASS | `.venv` reports `heretic-wave 2.2.0.dev0`; `heretic-llm` is no longer installed. |
+| Wheel metadata and entry points | PASS | `dist/heretic_wave-2.2.0.dev0-py3-none-any.whl` contains `Name: heretic-wave` and both console scripts. |
+| Console help | PASS | `.venv/bin/heretic-wave --help` and `.venv/bin/heretic --help` both returned usage. |
+| CLI compatibility error | PASS | Both command names ran the v3 fixture through the real entry point and displayed the unsupported version and migration path. |
 
-To complete the install-level checks, run `uv sync --all-extras --dev` and
-`uv build --wheel` in an environment that can fetch the declared build backend,
-then run both console entry points as CI does. The exact original HW-102
-acceptance criteria should be checked if that task prompt becomes available.
+The exact original HW-102 acceptance criteria should still be checked if that
+task prompt becomes available.

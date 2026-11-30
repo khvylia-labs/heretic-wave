@@ -17,7 +17,7 @@ there is no automatic model job in GitHub Actions.
 | Target | Automated quick checks | Model/hash regressions | Where to run |
 | --- | --- | --- | --- |
 | Linux x86_64, CPU | Yes: Python 3.10, 3.12 and 3.15 on `ubuntu-24.04`. | No automatic job. | On a Linux CPU node, from the repo root run `uv sync --locked --all-extras --dev` then `uv run tests/run_tests.py --hash-label ci`. This uses `SHA256SUMS.ci*`, falling back to `SHA256SUMS.linux*` only where CI hashes are absent. |
-| macOS arm64 | Yes: Python 3.12 on `macos-15`. | No automatic model run: there is no macOS checksum baseline. | Quick checks run on PR/push; replay locally on Apple Silicon with `uv run tests/run_tests.py`, then add `SHA256SUMS.macos` only if the outputs differ from existing baselines. |
+| macOS arm64 | Yes: Python 3.12 on `macos-15`. | No automatic model job. A local baseline exists for `gemma-3`; other fixtures need their own Apple Silicon baselines. | Run a focused replay on Apple Silicon with `uv run --project . --directory tests/gemma-3 heretic` and compare against `tests/gemma-3/SHA256SUMS.macos`. |
 | CUDA | No configured CUDA or self-hosted GPU runner. | No automatic job. | On a CUDA host, sync the locked environment, replace the CPU PyTorch wheels, then run the command below. |
 
 The lockfile and the successful baseline install cover CPython 3.12 on this
@@ -28,6 +28,11 @@ for this workflow are available in GitHub Actions after a push or pull request. 
 macOS workflow label is `macos-15` (arm64). A GPU Actions runner requires a separately
 provisioned [larger runner](https://docs.github.com/en/actions/reference/runners/larger-runners)
 or self-hosted runner; none is configured in this repository.
+
+`tests/gemma-3/SHA256SUMS.macos` records the normal run and an offline-cache run.
+Both completed with the same trial parameters, but produced different weight and
+tokenizer metadata hashes; the test runner treats repeated filenames as accepted
+alternatives. Other macOS model outputs remain unverified.
 
 Keep Hugging Face downloads between explicit model replays by setting a persistent
 cache directory before running the test command:
