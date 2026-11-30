@@ -37,7 +37,9 @@ gh api repos/khvylia-labs/heretic-wave/dispatches \
 ```
 
 The workflow uses `repository_dispatch` so normal pushes do not enqueue model runs.
-For a local CPU replay instead, run `uv run tests/run_tests.py --hash-label ci`.
+On pushes it records a successful no-op job only; checkout, dependency installation,
+and model execution run only for the explicit dispatch. For a local CPU replay
+instead, run `uv run tests/run_tests.py --hash-label ci`.
 
 For CUDA, first sync the locked environment, then replace the PyTorch CPU wheels with
 the CUDA build selected for the installed driver/runtime. Keep the test subprocesses
