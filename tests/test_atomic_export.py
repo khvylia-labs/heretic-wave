@@ -60,6 +60,13 @@ class _Model:
         return _Saveable("merged")
 
 
+class _IncompleteSaveable(_Saveable):
+    def save_pretrained(self, destination: str, **kwargs: Any) -> None:
+        target = Path(destination)
+        target.mkdir(parents=True, exist_ok=True)
+        (target / "adapter_config.json").write_text('{"rank": 4}')
+
+
 class AtomicExportTests(unittest.TestCase):
     def export_adapter(self, model: _Model, destination: Path):
         return export_local_model(
@@ -76,13 +83,7 @@ class AtomicExportTests(unittest.TestCase):
             parent = Path(temporary_directory)
             destination = parent / "model"
             incomplete = _Model()
-
-            def save_without_weights(path: str, **kwargs: Any) -> None:
-                target = Path(path)
-                target.mkdir(parents=True, exist_ok=True)
-                (target / "adapter_config.json").write_text('{"rank": 4}')
-
-            incomplete.model.save_pretrained = save_without_weights
+            incomplete.model = _IncompleteSaveable()
 
             with self.assertRaisesRegex(RuntimeError, "no adapter_model weights"):
                 self.export_adapter(incomplete, destination)
@@ -136,8 +137,10 @@ class AtomicExportTests(unittest.TestCase):
             class ShardedModel(_Model):
                 def get_merged_model(self) -> _Saveable:
                     class ShardedSaveable(_Saveable):
-                        def save_pretrained(self, path: str, **kwargs: Any) -> None:
-                            target = Path(path)
+                        def save_pretrained(
+                            self, destination: str, **kwargs: Any
+                        ) -> None:
+                            target = Path(destination)
                             target.mkdir(parents=True, exist_ok=True)
                             (target / "config.json").write_text(
                                 '{"model_type": "test"}', encoding="utf-8"
