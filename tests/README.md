@@ -8,16 +8,17 @@ This directory contains two kinds of tests:
 ## CI support matrix
 
 The quick checks in [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) run on
-pushes to `master` and pull requests targeting `master`. They
-install the locked dependencies, run formatting, lint, type and unit checks, build
-the wheel, install that wheel, and invoke both CLI entry points. These checks do not
-download model weights. Model regressions are in a separate on-demand workflow.
+pushes to `master` and pull requests targeting `master`. They install the locked
+dependencies, run formatting, lint, type and unit checks, build the wheel, install
+that wheel, and invoke both CLI entry points. They do not download model weights.
+Model regressions are run explicitly from a Linux CPU host with the command below;
+there is no automatic model job in GitHub Actions.
 
 | Target | Automated quick checks | Model/hash regressions | Where to run |
 | --- | --- | --- | --- |
-| Linux x86_64, CPU | Yes: Python 3.10, 3.12 and 3.15 on `ubuntu-24.04`. | Yes, on demand; it selects `SHA256SUMS.ci*`, falling back to `SHA256SUMS.linux*` only for tests without a CI baseline. | From an authenticated `gh` shell, dispatch the model workflow with the command below; it runs on `ubuntu-24.04` with Python 3.12. |
-| macOS arm64 | Yes: Python 3.12 on `macos-15`. | No automated model run yet: the repository has no macOS checksum baseline. | Quick checks run on PR/push; replay a model locally on Apple Silicon and add its `SHA256SUMS.macos` hashes before enabling model regressions there. |
-| CUDA | No configured CUDA or self-hosted GPU runner. | No automated run. | On a CUDA host, install the locked environment, replace the CPU PyTorch wheels with wheels matching that host, then run the command below. |
+| Linux x86_64, CPU | Yes: Python 3.10, 3.12 and 3.15 on `ubuntu-24.04`. | No automatic job. | On a Linux CPU node, from the repo root run `uv sync --locked --all-extras --dev` then `uv run tests/run_tests.py --hash-label ci`. This uses `SHA256SUMS.ci*`, falling back to `SHA256SUMS.linux*` only where CI hashes are absent. |
+| macOS arm64 | Yes: Python 3.12 on `macos-15`. | No automatic model run: there is no macOS checksum baseline. | Quick checks run on PR/push; replay locally on Apple Silicon with `uv run tests/run_tests.py`, then add `SHA256SUMS.macos` only if the outputs differ from existing baselines. |
+| CUDA | No configured CUDA or self-hosted GPU runner. | No automatic job. | On a CUDA host, sync the locked environment, replace the CPU PyTorch wheels, then run the command below. |
 
 The lockfile and the successful baseline install cover CPython 3.12 on this
 Apple-Silicon checkout. GitHub's [hosted-runner reference](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)
@@ -28,18 +29,19 @@ macOS workflow label is `macos-15` (arm64). A GPU Actions runner requires a sepa
 provisioned [larger runner](https://docs.github.com/en/actions/reference/runners/larger-runners)
 or self-hosted runner; none is configured in this repository.
 
-To start the Linux model workflow, use an authenticated `gh` CLI with write access
-to the repository:
+Keep Hugging Face downloads between explicit model replays by setting a persistent
+cache directory before running the test command:
 
 ```bash
-gh api repos/khvylia-labs/heretic-wave/dispatches \
-  --method POST -f event_type=run-model-regressions
+export HF_HOME="${HF_HOME:-$HOME/.cache/huggingface}"
+export HF_HUB_CACHE="$HF_HOME/hub"
+uv sync --locked --all-extras --dev
+uv run tests/run_tests.py --hash-label ci
 ```
 
-The workflow uses `repository_dispatch` so normal pushes do not enqueue model runs.
-On pushes it records a successful no-op job only; checkout, dependency installation,
-and model execution run only for the explicit dispatch. For a local CPU replay
-instead, run `uv run tests/run_tests.py --hash-label ci`.
+The cache stores downloaded Hub models and datasets. A future hosted model job should
+persist `HF_HOME` with a cache key based on the OS, architecture, `uv.lock`, and
+`tests/**/config.toml`; ordinary CI does not restore or save model weights.
 
 For CUDA, first sync the locked environment, then replace the PyTorch CPU wheels with
 the CUDA build selected for the installed driver/runtime. Keep the test subprocesses
@@ -153,16 +155,16 @@ uv run run_tests.py
 
 This time, the tests should **PASS** because we added the new hashes which are *expected* to be reproduced on the same system.
 
-6. After that, push the `SHA256SUMS.LABEL` files and dispatch the model workflow with the command above for the Linux baseline. CI selects `SHA256SUMS.ci*`; cases without a CI file use `SHA256SUMS.linux*`.
+6. After that, push the `SHA256SUMS.LABEL` files and run `uv run tests/run_tests.py --hash-label ci` on a Linux CPU host. CI selects `SHA256SUMS.ci*`; cases without a CI file use `SHA256SUMS.linux*`.
 
 > [!NOTE]
-> Model regressions run only after an explicit `repository_dispatch`. Quick CI runs for pull requests targeting `master` and pushes to `master`.
+> Model regressions are explicit local runs and are not part of push/PR CI. Quick CI runs for pull requests targeting `master` and pushes to `master`.
 
 Since **PyTorch** does *not* guarantee exact cross-system reproducibility regardless of configuration, multiple valid hashes can be provided for each output file. The above update must be performed for each `TEST_MODEL_DIR` and on each type of system *(or at least your system plus the GitHub CI, e.g. Linux or Windows + GitHub CI)*.
 
 For this, copy the `Actual hash` value for *each* **unidentical** file into a new `SHA256SUMS.ci` file.
 
-7. After that, push the `SHA256SUMS.ci` files and dispatch the model workflow again.
+7. After that, push the `SHA256SUMS.ci` files and repeat the Linux CPU model command.
 
 This time the tests *should* **PASS** because we added the new hashes which are *expected* to be reproduced on the CI.
 
