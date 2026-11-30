@@ -1,0 +1,43 @@
+name: Model regressions
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux-cpu:
+    name: Tiny-model regressions (Linux CPU)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      HF_HOME: ${{ runner.temp }}/huggingface
+      PYTHONUNBUFFERED: "1"
+
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v6
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+          cache-dependency-glob: |
+            uv.lock
+            tests/**/config.toml
+
+      - name: Set up Python 3.12
+        run: uv python install 3.12
+
+      - name: Cache Hugging Face models and datasets
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/huggingface
+          key: hf-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('uv.lock', 'tests/**/config.toml') }}
+
+      - name: Install dependencies
+        run: uv sync --locked --all-extras --dev
+
+      - name: Run model/hash regressions
+        run: uv run tests/run_tests.py --hash-label ci

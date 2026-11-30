@@ -346,7 +346,9 @@ def get_readme_intro(
 
     return f"""# This is a {settings.modified_model_type} version of {
         model_link
-    }, made using [Heretic Wave](https://github.com/khvylia-labs/heretic-wave) v{version("heretic-wave")}
+    }, made using [Heretic Wave](https://github.com/khvylia-labs/heretic-wave) v{
+        version("heretic-wave")
+    }
 {reproducibility_instructions}
 ## {modifier.modifier_name} parameters
 

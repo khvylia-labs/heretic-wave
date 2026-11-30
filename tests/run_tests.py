@@ -1,7 +1,9 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2025-2026  Philipp Emanuel Weidmann <pew@worldwidemann.com> + contributors
 
+import argparse
 import hashlib
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -23,14 +25,51 @@ script_directory = Path(__file__).resolve().parent
 
 project_directory = script_directory.parent
 
+argument_parser = argparse.ArgumentParser(
+    description="Run model reproducibility tests."
+)
+argument_parser.add_argument(
+    "--hash-label",
+    default="all",
+    help=(
+        "only accept checksums for this platform label; 'ci' falls back to 'linux' "
+        "when a model has no CI checksum"
+    ),
+)
+arguments = argument_parser.parse_args()
+
+
+def get_hash_files(test_directory: Path) -> list[Path]:
+    hash_files = sorted(test_directory.glob("SHA256SUMS.*"))
+
+    if arguments.hash_label == "all":
+        return hash_files
+
+    label_pattern = re.compile(rf"SHA256SUMS\.{re.escape(arguments.hash_label)}\d*")
+    labeled_hash_files = [
+        hash_file for hash_file in hash_files if label_pattern.fullmatch(hash_file.name)
+    ]
+
+    if not labeled_hash_files and arguments.hash_label == "ci":
+        linux_pattern = re.compile(r"SHA256SUMS\.linux\d*")
+        labeled_hash_files = [
+            hash_file
+            for hash_file in hash_files
+            if linux_pattern.fullmatch(hash_file.name)
+        ]
+
+    return labeled_hash_files
+
+
 # For tracking failures as (test_name, [failed_files]) and successful runs.
 failed_tests: list[tuple[str, list[str]]] = []
 passed_tests: list[str] = []
+skipped_tests: list[str] = []
 
 for test_directory in script_directory.iterdir():
     if test_directory.is_dir():
         config_file = test_directory / "config.toml"
-        hash_files = list(test_directory.glob("SHA256SUMS.*"))
+        hash_files = get_hash_files(test_directory)
 
         if config_file.is_file() and hash_files:
             print("#" * 50)
@@ -42,6 +81,7 @@ for test_directory in script_directory.iterdir():
                 [
                     "uv",
                     "run",
+                    "--no-sync",
                     "--project",
                     project_directory,
                     "--directory",
@@ -88,13 +128,22 @@ for test_directory in script_directory.iterdir():
             else:
                 passed_tests.append(test_directory.name)
 
-if failed_tests:
+        elif config_file.is_file() and arguments.hash_label != "all":
+            print(
+                f"Skipping {test_directory.name}: no checksums for "
+                f"label '{arguments.hash_label}'."
+            )
+            skipped_tests.append(test_directory.name)
+
+if failed_tests or skipped_tests:
     print("#" * 50)
-    print("Summary of test failures:")
+    print("Summary of model regression results:")
     for test_name, files in failed_tests:
         files_str = ", ".join(files)
         print(f"- {test_name} (failed files: {files_str})")
+    for test_name in skipped_tests:
+        print(f"- {test_name} (missing checksum label: {arguments.hash_label})")
     print("#" * 50)
-    sys.exit("Tests failed.")
+    sys.exit("Model regressions failed or were skipped.")
 else:
     print("All tests passed.")

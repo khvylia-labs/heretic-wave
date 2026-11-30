@@ -5,6 +5,51 @@ This directory contains two kinds of tests:
 1. **Reproducibility tests**: end-to-end tests that verify whether your new changes affect a model's reproducibility. See [Reproducibility tests](#1-reproducibility-tests).
 2. **Unit tests**: tests for individual units of heretic. See [Unit tests](#2-unit-tests).
 
+## CI support matrix
+
+The quick checks in [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) run on
+pushes to `master`, pull requests targeting `master`, and manual dispatch. They
+install the locked dependencies, run formatting, lint, type and unit checks, build
+the wheel, install that wheel, and invoke both CLI entry points. These checks do not
+download model weights.
+
+| Target | Automated quick checks | Model/hash regressions | Where to run |
+| --- | --- | --- | --- |
+| Linux x86_64, CPU | Yes: Python 3.10, 3.12 and 3.15 on `ubuntu-24.04`. | Yes, on demand; it selects `SHA256SUMS.ci*`, falling back to `SHA256SUMS.linux*` only for tests without a CI baseline. | Open **Actions → Model regressions → Run workflow**; it uses `ubuntu-24.04` and Python 3.12. |
+| macOS arm64 | Yes: Python 3.12 on `macos-15`. | No automated model run yet: the repository has no macOS checksum baseline. | Quick checks run on PR/push; replay a model locally on Apple Silicon and add its `SHA256SUMS.macos` hashes before enabling model regressions there. |
+| CUDA | No configured CUDA or self-hosted GPU runner. | No automated run. | On a CUDA host, install the locked environment, replace the CPU PyTorch wheels with wheels matching that host, then run the command below. |
+
+The lockfile and the successful baseline install cover CPython 3.12 on this
+Apple-Silicon checkout. GitHub's [hosted-runner reference](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)
+lists `macos-15` as an arm64 M1 runner. The Linux jobs exercise the declared minimum (3.10), that
+verified version (3.12), and the declared newest version (3.15); the hosted results
+for this workflow are available in GitHub Actions after it is pushed. The standard
+macOS workflow label is `macos-15` (arm64). A GPU Actions runner requires a separately
+provisioned [larger runner](https://docs.github.com/en/actions/reference/runners/larger-runners)
+or self-hosted runner; none is configured in this repository.
+
+For CUDA, first sync the locked environment, then replace the PyTorch CPU wheels with
+the CUDA build selected for the installed driver/runtime. Keep the test subprocesses
+from syncing the CPU lock over those wheels:
+
+```bash
+uv sync --locked --all-extras --dev
+uv pip install --python .venv/bin/python --reinstall --no-deps \
+  --index-url https://download.pytorch.org/whl/cuXXX torch torchvision
+uv run --no-sync tests/run_tests.py
+```
+
+Replace `cuXXX` with the CUDA index supported by the target host. This path is a
+manual recipe, not an automatic CI job.
+
+The model workflow caches Hugging Face downloads under its `HF_HOME`; cache keys
+include `uv.lock` and `tests/**/config.toml`, so dependency or model-config changes
+start a fresh cache. Each model test must pin its model revision with the immutable
+commit SHA in `model_commit` (including classifier models); do not use a branch or
+tag as a reproducibility pin. CI checksums can vary by Python, PyTorch, operating
+system and hardware, so add a new `SHA256SUMS.<label>` file when capturing a new
+platform baseline.
+
 ## 1. Reproducibility tests
 
 Whenever we change any code-logic related to `src/heretic/model.py`, `src/heretic/main.py`, `src/heretic/modifier.py`, `src/heretic/evaluator.py` *(operations, modifier, evaluation, batch size, etc.)*, or `src/heretic/config.py`, `src/heretic/plugin.py`, `src/heretic/utils.py`, `src/heretic/scorer.py` *(settings, plugin interface, response prefix, chat template, etc.)*, or **anything** which can affect a model's *reproducibility*, use these tests which are designed to verify that those changes do *not* affect reproducibility, unless they *are* meant to.
@@ -95,16 +140,16 @@ uv run run_tests.py
 
 This time, the tests should **PASS** because we added the new hashes which are *expected* to be reproduced on the same system.
 
-6. After that, push the `SHA256SUMS.LABEL` files and wait for the **GitHub CI** actions to run those tests.
+6. After that, push the `SHA256SUMS.LABEL` files and run **Model regressions** from GitHub Actions for the Linux CI baseline. CI selects `SHA256SUMS.ci*`; cases without a CI file use `SHA256SUMS.linux*`.
 
 > [!NOTE]
-> The GitHub CI actions will run the tests only if your PR is targeting the `master` branch of Heretic.
+> Model regressions are intentionally separate from quick CI and run only when manually dispatched. Quick CI runs for pull requests targeting `master` and pushes to `master`.
 
 Since **PyTorch** does *not* guarantee exact cross-system reproducibility regardless of configuration, multiple valid hashes can be provided for each output file. The above update must be performed for each `TEST_MODEL_DIR` and on each type of system *(or at least your system plus the GitHub CI, e.g. Linux or Windows + GitHub CI)*.
 
 For this, copy the `Actual hash` value for *each* **unidentical** file into a new `SHA256SUMS.ci` file.
 
-7. After that, push the `SHA256SUMS.ci` files and wait for GitHub CI actions to re-run those tests.
+7. After that, push the `SHA256SUMS.ci` files and run **Model regressions** again.
 
 This time the tests *should* **PASS** because we added the new hashes which are *expected* to be reproduced on the CI.
 
