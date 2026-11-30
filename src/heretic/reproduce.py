@@ -149,9 +149,7 @@ class MismatchSeverity(IntEnum):
 
 
 def get_package_mismatch_severity(package_name: str) -> MismatchSeverity:
-    if package_name in [
-        "heretic-llm",
-    ]:
+    if package_name in ["heretic-wave", "heretic-llm"]:
         return MismatchSeverity.CRITICAL
     elif package_name in [
         "torch",
@@ -292,13 +290,15 @@ def check_environment(
         )
 
     requirements = get_requirements_dict()
-    requirements["heretic-llm"] = format_version_information(
+    requirements["heretic-wave"] = format_version_information(
         asdict(get_heretic_version_info())
     )
     requirements["torch"] = torch.__version__
 
     original_requirements = reproduction_information["environment"]["requirements"]
-    original_requirements["heretic-llm"] = format_version_information(
+    # Normalize manifests created before the fork changed its distribution name.
+    original_requirements.pop("heretic-llm", None)
+    original_requirements["heretic-wave"] = format_version_information(
         reproduction_information["environment"]["heretic"]
     )
     original_requirements["torch"] = reproduction_information["environment"][

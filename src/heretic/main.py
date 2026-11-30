@@ -195,14 +195,8 @@ def obtain_export_strategy(
 
 
 def run():
-    # Modified "Pagga" font from https://budavariam.github.io/asciiart-text/
-    print(f"[cyan]█░█░█▀▀░█▀▄░█▀▀░▀█▀░█░█▀▀[/]  v{version('heretic-llm')}")
-    print(
-        "[cyan]█▀█░█▀▀░█▀▄░█▀▀░░█░░█░█░░[/]  [blue underline]https://heretic-project.org[/]"
-    )
-    print(
-        "[cyan]▀░▀░▀▀▀░▀░▀░▀▀▀░░▀░░▀░▀▀▀[/]  [blue underline]https://github.com/p-e-w/heretic[/]"
-    )
+    print(f"[bold cyan]Heretic Wave[/]  v{version('heretic-wave')}")
+    print("[blue underline]https://github.com/khvylia-labs/heretic-wave[/]")
     print()
 
     if (
@@ -240,7 +234,7 @@ def run():
 
         print()
         print(
-            "Run [bold]heretic --help[/] or see [bold]config.default.toml[/] for details about configuration parameters."
+            "Run [bold]heretic-wave --help[/] or see [bold]config.default.toml[/] for details about configuration parameters."
         )
         return
 

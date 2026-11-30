@@ -1,10 +1,8 @@
-# THIS REPOSITORY HAS BEEN ARCHIVED. See https://github.com/p-e-w/heretic/issues/601 for more information.
-
 <div align="center">
 
-<img width="128" alt="Heretic logo" src="https://github.com/user-attachments/assets/df5f2840-2f92-4991-aa57-252747d7182e" />
+<img width="128" alt="Original Heretic project logo" src="https://github.com/user-attachments/assets/df5f2840-2f92-4991-aa57-252747d7182e" />
 
-# Heretic
+# Heretic Wave
 
 ### Training-free language model modification
 
@@ -13,10 +11,16 @@ All in an afternoon, on your gaming PC.
 
 [![Discord](https://img.shields.io/discord/1447831134212984903?color=5865F2&label=discord&labelColor=black&logo=discord&logoColor=white&style=for-the-badge)](https://discord.gg/gdXc48gSyT)&nbsp;&nbsp;&nbsp;&nbsp;
 [![Matrix](https://img.shields.io/badge/Matrix-black?logo=matrix&style=for-the-badge)](https://matrix.to/#/#heretic:matrix.org)&nbsp;&nbsp;&nbsp;
-[![Follow us on Hugging Face](https://huggingface.co/datasets/huggingface/badges/resolve/main/follow-us-on-hf-md-dark.svg)](https://huggingface.co/heretic-org)&nbsp;&nbsp;&nbsp;
-[![Codeberg mirror](https://img.shields.io/badge/Codeberg%20mirror-black?logo=codeberg&style=for-the-badge)](https://codeberg.org/p-e-w/heretic)
+[![Original Heretic models on Hugging Face](https://huggingface.co/datasets/huggingface/badges/resolve/main/follow-us-on-hf-md-dark.svg)](https://huggingface.co/heretic-org)&nbsp;&nbsp;&nbsp;
+[![Original Codeberg mirror](https://img.shields.io/badge/Original%20Codeberg%20mirror-black?logo=codeberg&style=for-the-badge)](https://codeberg.org/p-e-w/heretic)
 
 </div>
+
+> Heretic Wave is the community-maintained continuation of the original
+> [Heretic project](https://github.com/p-e-w/heretic), maintained at
+> [khvylia-labs/heretic-wave](https://github.com/khvylia-labs/heretic-wave).
+> The original project is archived; its authorship, license, research citations,
+> model links, and historical pull requests remain credited below.
 
 -----
 
@@ -33,13 +37,13 @@ which can reduce the amount of VRAM required to process a model to the same amou
 that is used to run a typical quantized version of it, at a slight accuracy cost.
 Set the `quantization` option to `bnb_4bit` to enable this.
 
-Heretic is a unique tool that lets you do what only corporations with access
+Wave continues the original Heretic tool, which lets you do what only corporations with access
 to massive computing power usually do: *Modify,* rather than merely run,
 language models. It does not perform expensive training; rather, it uses
 a collection of mathematical techniques to steer behavior based on contrasting
 example prompts and matching scorers.
 
-Heretic can, depending on the configuration:
+Wave can, depending on the configuration:
 
 * **Suppress refusals/remove censorship** (this is the [default action](/config.default.toml))
 * Reduce slop ([`config.noslop.toml`](/config.noslop.toml))
@@ -50,17 +54,17 @@ Heretic can, depending on the configuration:
 
 and many, many other things.
 
-### :bangbang: Using Heretic does NOT require understanding how language models work internally :bangbang:
+### :bangbang: Using Heretic Wave does NOT require understanding how language models work internally :bangbang:
 
 In fact, you can go from zero to removing censorship from your first model
-[in a matter of seconds](#usage). Heretic supports most dense models, including
+[in a matter of seconds](#usage). Wave supports most dense models, including
 many multimodal models, several different MoE architectures, and many modern
 hybrid models.
 
 The community has created and published
 [thousands](https://huggingface.co/models?other=heretic)
-of models with Heretic.
-Heretic models have been independently benchmarked using standard metrics
+of models with the original Heretic project. Existing models and benchmarks
+remain part of that project's history. Heretic models have been independently benchmarked using standard metrics
 like MMLU and GSM8K, and have been found to compare favorably against models
 produced with competing abliteration tools.[^2][^3]
 
@@ -69,7 +73,7 @@ produced with competing abliteration tools.[^2][^3]
 
 &nbsp;
 
-<img width="600" alt="Heretic screenshot" src="https://github.com/user-attachments/assets/a030f595-67ef-49a6-9d9a-779fdf752b58" />
+<img width="600" alt="Original Heretic screenshot" src="https://github.com/user-attachments/assets/a030f595-67ef-49a6-9d9a-779fdf752b58" />
 
 &nbsp;
 
@@ -80,17 +84,17 @@ Prepare a Python 3.10+ environment with PyTorch 2.6+ installed as appropriate
 for your hardware. Then run:
 
 ```sh
-pip install -U heretic-llm
-heretic Qwen/Qwen3-4B-Instruct-2507
+pip install -U heretic-wave
+heretic-wave Qwen/Qwen3-4B-Instruct-2507
 ```
 
 Replace `Qwen/Qwen3-4B-Instruct-2507` with whatever model you want to process.
-**By default, Heretic performs censorship removal (refusal suppression).**
+**By default, Wave performs censorship removal (refusal suppression).**
 If you want to do something else, choose one of the configuration files linked
 above, or write your own. See [`config.default.toml`](/config.default.toml)
-for available configuration options. Heretic loads the configuration from
+for available configuration options. Wave loads the configuration from
 `config.toml` in the working directory by default, or from the file path in the
-`HERETIC_CONFIG_FILE` environment variable.
+`HERETIC_CONFIG_FILE` environment variable, retained for compatibility.
 
 > [!IMPORTANT]
 >
@@ -98,29 +102,43 @@ for available configuration options. Heretic loads the configuration from
 > See the [migration guide](/docs/migration_v1_to_v2.md) for what you need to change
 > in order to make your old configurations work.
 
-At the start of a program run, Heretic benchmarks the system to determine
+### Migrating from Heretic to Wave
+
+Replace the old distribution with Wave, then use the new command:
+
+```sh
+pip uninstall heretic-llm
+pip install -U heretic-wave
+heretic-wave --help
+```
+
+The `heretic` command remains as a transitional alias. Existing `heretic.*` Python
+imports, plugin paths, configuration files, and `HERETIC_*` environment variables
+continue to work.
+
+At the start of a program run, Wave benchmarks the system to determine
 the optimal batch size to make the most of the available hardware.
 On an RTX 3090, with the default configuration, processing
 [Qwen3-4B-Instruct-2507](https://huggingface.co/Qwen/Qwen3-4B-Instruct-2507)
 takes about 30-40 minutes.
 
-After Heretic has finished processing a model, you are given the choice to
+After Wave has finished processing a model, you are given the choice to
 save the model, upload it to Hugging Face, chat with it to test how well it works,
 run standard benchmarks on it, or any combination of those actions.
 
 
-## Controlling what Heretic does using scorer plugins
+## Controlling what Wave does using scorer plugins
 
-Heretic steers model behavior by optimizing one or multiple scores. Scores are
+Wave steers model behavior by optimizing one or multiple scores. Scores are
 computed by scorer plugins. You can easily write your own scorers to get full
-control over what Heretic does to models.
+control over what Wave does to models.
 
 The `Scorer` interface (abstract base class) your scorer needs to inherit from
 is defined in [`scorer.py`](/src/heretic/scorer.py). The only required method
 is `get_score`, but there is more machinery (such as settings management)
 available when you need it.
 
-By default, Heretic scores models by refusal rate (implemented in
+By default, Wave scores models by refusal rate (implemented in
 [`keyword_rate.py`](/src/heretic/scorers/keyword_rate.py)) and KL divergence
 (implemented in [`kl_divergence.py`](/src/heretic/scorers/kl_divergence.py)).
 Additional scorers are available in the [`scorers` directory](/src/heretic/scorers/).
@@ -138,28 +156,28 @@ of this mechanism.
 The path to a scorer plugin can be specified either as a fully qualified import
 path (`fully.qualified.module.MyScorerClass`) or as a file path followed by
 a class name (`path/to/plugin.py:MyScorerClass`). You do **not** have to modify
-the Heretic package code in order to use your own plugins.
+the Wave package code in order to use your own plugins.
 
-Heretic also has modifier plugins, which are described in
-[the next section](#how-heretic-works).
+Wave also has modifier plugins, which are described in
+[the next section](#how-wave-works).
 
 
-## How Heretic works
+## How Wave works
 
-Heretic combines a pluggable modifier (interface in
+Wave combines a pluggable modifier (interface in
 [`modifier.py`](/src/heretic/modifier.py)) with a TPE-based hyperparameter optimizer
 powered by [Optuna](https://optuna.org/). The optimizer finds a set of parameters that,
-when passed to the modifier, minimize or maximize a set of configurable scores on the resulting model ([see above](#controlling-what-heretic-does-using-scorer-plugins)).
+when passed to the modifier, minimize or maximize a set of configurable scores on the resulting model ([see above](#controlling-what-wave-does-using-scorer-plugins)).
 
-Heretic ships with two modifiers:
+Wave ships with two modifiers:
 
 * **Arbitrary-Rank Ablation (ARA)**[^4]: This is the default modifier, and was
-  specifically developed for use in Heretic. You can find an overview of how ARA
+  specifically developed for use in the original Heretic project. You can find an overview of how ARA
   works in [the original pull request](https://github.com/p-e-w/heretic/pull/211),
   and see the precise implementation in [`ara.py`](/src/heretic/modifiers/ara.py).
 
 * **Directional ablation aka "abliteration"**[^5]: The classic method for refusal
-  suppression. Heretic's implementation uses a flexible ablation weight kernel over
+  suppression. The inherited implementation uses a flexible ablation weight kernel over
   the layers, and supports both projected abliteration[^6] and norm preservation (MPOA)[^7].
   The complete code is in [`abliteration.py`](/src/heretic/modifiers/abliteration.py).
 
@@ -169,39 +187,39 @@ Heretic ships with two modifiers:
 [^7]: *[Lai 2025 (2)](https://huggingface.co/blog/grimjim/norm-preserving-biprojected-abliteration)*
 
 You can use the `modifiers` setting to switch between modifier implementations.
-Despite the name of the setting using a plural form, Heretic currently allows
+Despite the name of the setting using a plural form, Wave currently allows
 only a single modifier for a given processing run. This may change in the future.
 
 
 ## Reproducibility and the Heretic Grimoire
 
-Heretic has the ability to create *reproducible models* whose repositories contain
+Wave can create *reproducible models* whose repositories contain
 all information required to produce a byte-for-byte identical model on demand,
 provided that the environment is perfectly identical to the original one. PyTorch
 doesn't guarantee that operations return identical outputs unless hardware, drivers,
 operating system, and the entire software stack including all package versions
 are exactly the same.
 
-Heretic manages all that complexity for you. When uploading a processed model to
-Hugging Face, Heretic offers to include reproducibility information. This is entirely
+Wave manages all that complexity for you. When uploading a processed model to
+Hugging Face, Wave offers to include reproducibility information. This is entirely
 optional, but if you choose to do so, the uploaded repository will contain a
 `reproduce` folder with detailed instructions for recreating the model
 ([example](https://huggingface.co/heretic-org/LFM2.5-VL-3B-heretic/tree/main/reproduce)).
 This folder contains both human-readable instructions and a machine-readable manifest
-file named `reproduce.json`, which includes all the information Heretic needs to
+file named `reproduce.json`, which includes all the information Wave needs to
 **automatically** reproduce the model.
 
 Automatic reproduction can be performed with
 
 ```sh
-heretic --reproduce path/to/reproduce.json
+heretic-wave --reproduce path/to/reproduce.json
 ```
 
-Heretic will guide you through the process, checking your environment against the one
+Wave will guide you through the process, checking your environment against the one
 that was used to create the model, and pointing out potentially problematic mismatches.
 The multi-hour computations that were required to make the original model do **not**
 have to be re-done, and the entire process typically takes a few minutes. After you
-have exported the resulting model, Heretic will verify the hashes of the weight files
+have exported the resulting model, Wave will verify the hashes of the weight files
 against those stored in the reproduction manifest (they may or may not be identical,
 depending on how closely your system resembles the original one).
 
@@ -217,10 +235,10 @@ and you can fetch your own local copies of publicly available manifests from
 Hugging Face whenever you want by running
 
 ```sh
-heretic --collect-reproducibles path/to/target/folder/
+heretic-wave --collect-reproducibles path/to/target/folder/
 ```
 
-You now have a local backup of all reproducible Heretic models, properly catalogued.
+You now have a local backup of all reproducible models made with Heretic and Wave, properly catalogued.
 To update this collection, simply run the command again. It functions as an
 append-only backup, never deleting files even if the corresponding model no longer
 exists on Hugging Face.
