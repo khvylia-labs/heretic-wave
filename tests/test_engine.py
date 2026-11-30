@@ -1,7 +1,9 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2025-2026  Philipp Emanuel Weidmann <pew@worldwidemann.com> + contributors
 
+import tempfile
 import unittest
+from pathlib import Path
 
 from heretic.engine import (
     EngineOperations,
@@ -86,6 +88,14 @@ class RunEngineTests(unittest.TestCase):
 
             def save_pretrained(self, destination: str, **kwargs: str) -> None:
                 events.append((self.name, destination))
+                target = Path(destination)
+                target.mkdir(parents=True, exist_ok=True)
+                if self.name == "adapter":
+                    (target / "adapter_config.json").write_text('{"rank": 4}')
+                    (target / "adapter_model.safetensors").write_bytes(b"weights")
+                elif self.name == "merged":
+                    (target / "config.json").write_text('{"model_type": "test"}')
+                    (target / "model.safetensors").write_bytes(b"weights")
 
         class Model:
             model = Saveable("adapter")
@@ -98,36 +108,43 @@ class RunEngineTests(unittest.TestCase):
         releases: list[str] = []
         model = Model()
 
-        adapter_result = export_local_model(
-            model=model,
-            destination="adapter-dir",
-            strategy="adapter",
-            max_shard_size="1GB",
-            release_memory=lambda: releases.append("released"),
-            adapter_strategy="adapter",
-        )
-        merged_result = export_local_model(
-            model=model,
-            destination="merged-dir",
-            strategy="merge",
-            max_shard_size="1GB",
-            release_memory=lambda: releases.append("released"),
-            adapter_strategy="adapter",
-        )
+        with tempfile.TemporaryDirectory() as directory:
+            adapter_destination = str(Path(directory) / "adapter-dir")
+            merged_destination = str(Path(directory) / "merged-dir")
+            adapter_result = export_local_model(
+                model=model,
+                destination=adapter_destination,
+                strategy="adapter",
+                max_shard_size="1GB",
+                release_memory=lambda: releases.append("released"),
+                adapter_strategy="adapter",
+            )
+            merged_result = export_local_model(
+                model=model,
+                destination=merged_destination,
+                strategy="merge",
+                max_shard_size="1GB",
+                release_memory=lambda: releases.append("released"),
+                adapter_strategy="adapter",
+            )
+
+            self.assertTrue(
+                (Path(adapter_destination) / "adapter_model.safetensors").is_file()
+            )
+            self.assertTrue((Path(merged_destination) / "model.safetensors").is_file())
 
         self.assertEqual(
-            events,
-            [
-                ("adapter", "adapter-dir"),
-                ("merged", "merged-dir"),
-                ("tokenizer", "merged-dir"),
-                ("processor", "merged-dir"),
-            ],
+            [name for name, _ in events],
+            ["adapter", "merged", "tokenizer", "processor"],
         )
+        self.assertTrue(Path(events[0][1]).name.startswith(".adapter-dir.tmp-"))
+        self.assertTrue(Path(events[1][1]).name.startswith(".merged-dir.tmp-"))
+        self.assertEqual(events[1][1], events[2][1])
+        self.assertEqual(events[1][1], events[3][1])
         self.assertEqual(releases, ["released"])
-        self.assertEqual(adapter_result.destination, "adapter-dir")
+        self.assertEqual(adapter_result.destination, adapter_destination)
         self.assertEqual(adapter_result.strategy, "adapter")
-        self.assertEqual(merged_result.destination, "merged-dir")
+        self.assertEqual(merged_result.destination, merged_destination)
         self.assertEqual(merged_result.strategy, "merge")
 
     def test_engine_uses_the_cli_evaluation_and_export_operations(self) -> None:
@@ -142,44 +159,53 @@ class RunEngineTests(unittest.TestCase):
                 return [score]
 
         class Saveable:
+            def __init__(self, name: str = "adapter") -> None:
+                self.name = name
+
             def save_pretrained(self, destination: str, **kwargs: object) -> None:
-                self.destination = destination
+                target = Path(destination)
+                target.mkdir(parents=True, exist_ok=True)
+                if self.name == "adapter":
+                    (target / "adapter_config.json").write_text('{"rank": 4}')
+                    (target / "adapter_model.safetensors").write_bytes(b"weights")
 
         class Model:
-            model = Saveable()
-            tokenizer = Saveable()
+            model = Saveable("adapter")
+            tokenizer = Saveable("tokenizer")
             processor = None
 
             def get_merged_model(self) -> Saveable:
-                return Saveable()
+                return Saveable("merged")
 
-        operations = EngineOperations(
-            load_model=lambda settings: Model(),
-            evaluate_baseline=lambda settings, model: evaluate(Evaluator()),
-            optimize=lambda settings, model, evaluation: OptimizationResult(
-                value="trial"
-            ),
-            reproduce=lambda *args: self.fail("reproduction should not run"),
-            export=lambda settings, model, evaluation, operation: (
-                ExportResult(
-                    value=export_local_model(
-                        model=model,
-                        destination="export-dir",
-                        strategy="adapter",
-                        max_shard_size="1GB",
-                        release_memory=lambda: None,
-                        adapter_strategy="adapter",
-                    )
+        with tempfile.TemporaryDirectory() as directory:
+            destination = str(Path(directory) / "export-dir")
+            operations = EngineOperations(
+                load_model=lambda settings: Model(),
+                evaluate_baseline=lambda settings, model: evaluate(Evaluator()),
+                optimize=lambda settings, model, evaluation: OptimizationResult(
+                    value="trial"
                 ),
-            ),
-        )
+                reproduce=lambda *args: self.fail("reproduction should not run"),
+                export=lambda settings, model, evaluation, operation: (
+                    ExportResult(
+                        value=export_local_model(
+                            model=model,
+                            destination=destination,
+                            strategy="adapter",
+                            max_shard_size="1GB",
+                            release_memory=lambda: None,
+                            adapter_strategy="adapter",
+                        )
+                    ),
+                ),
+            )
 
-        result = run_engine(RunRequest(settings="quick"), operations)
+            result = run_engine(RunRequest(settings="quick"), operations)
 
-        self.assertEqual(result.evaluation.baseline_scores, (baseline,))
-        self.assertEqual(result.evaluation.scores, (score,))
-        self.assertEqual(len(result.exports), 1)
-        self.assertEqual(result.exports[0].value.destination, "export-dir")
+            self.assertEqual(result.evaluation.baseline_scores, (baseline,))
+            self.assertEqual(result.evaluation.scores, (score,))
+            self.assertEqual(len(result.exports), 1)
+            self.assertEqual(result.exports[0].value.destination, destination)
 
     def test_optimization_orders_operations_and_preserves_scores_for_export(
         self,
