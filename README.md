@@ -97,7 +97,9 @@ for available configuration options. Wave loads the configuration from
 `HERETIC_CONFIG_FILE` environment variable, retained for compatibility.
 
 For scripts and automation, see the [configuration check, non-interactive CLI,
-and JSONL event stream guide](/docs/hw-202-cli-events.md).
+and JSONL event stream guide](/docs/hw-202-cli-events.md). For checkpoint
+recovery, configuration compatibility, and interrupted trials, see the
+[resume guide](/docs/hw-203-resume.md).
 
 > [!IMPORTANT]
 >

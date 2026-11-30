@@ -5,6 +5,7 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -119,6 +120,43 @@ class JsonlCliTests(unittest.TestCase):
         events = [json.loads(line) for line in result.stdout.splitlines()]
         self.assertEqual(events[-1]["event"], "run.failed")
         self.assertIn("--checkpoint-action", result.stderr)
+
+    def test_damaged_checkpoint_is_preserved_even_on_restart(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            checkpoint_dir = root / "checkpoints"
+            checkpoint_dir.mkdir()
+            config = root / "config.toml"
+            config.write_text(
+                'model = "organization/model"\n'
+                f'study_checkpoint_dir = "{checkpoint_dir}"\n',
+                encoding="utf-8",
+            )
+            journal = checkpoint_dir / "organization--model.jsonl"
+            original_contents = b"{damaged journal line\n"
+            journal.write_bytes(original_contents)
+
+            result = run_cli("--checkpoint-action", "restart", config=config)
+
+            self.assertEqual(result.returncode, 1, result.stderr)
+            self.assertIn("was preserved for diagnosis", result.stdout + result.stderr)
+            self.assertEqual(journal.read_bytes(), original_contents)
+
+    def test_continue_requires_an_existing_checkpoint(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            checkpoint_dir = root / "checkpoints"
+            config = root / "config.toml"
+            config.write_text(
+                'model = "organization/model"\n'
+                f'study_checkpoint_dir = "{checkpoint_dir}"\n',
+                encoding="utf-8",
+            )
+
+            result = run_cli("--checkpoint-action", "continue", config=config)
+
+            self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+            self.assertIn("no checkpoint exists", result.stdout + result.stderr)
 
 
 if __name__ == "__main__":

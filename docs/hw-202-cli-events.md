@@ -38,8 +38,10 @@ heretic-wave \
 ```
 
 Якщо для моделі вже існує checkpoint, додайте `--checkpoint-action continue`
-або `--checkpoint-action restart`. `restart` видаляє попередній checkpoint і
-починає оптимізацію заново. Без потрібного параметра CLI завершується кодом `2`
+або `--checkpoint-action restart`. `continue` відновлює сумісний запуск;
+конфігурація та початковий бюджет мають збігатися з журналом Optuna.
+`restart` видаляє попередній checkpoint і починає оптимізацію заново. Без
+потрібного параметра CLI завершується кодом `2`
 і поясненням, а не відкриває меню. Режим без меню приймає дію
 `model_action = "save"`; для оцінювання наявної моделі використовуйте
 `--evaluate-model organization/model --non-interactive`.

@@ -225,6 +225,15 @@ from . import model as model_module
 from . import modifier as modifier_module
 from . import reproduce as reproduce_module
 from . import utils as utils_module
+from .checkpoint import (
+    CheckpointAlreadyRunning,
+    CheckpointRunLock,
+    completed_trial_count,
+    fail_interrupted_trials,
+    inherit_recorded_revisions,
+    restore_checkpoint_plugin_settings,
+    resume_configuration_differences,
+)
 from .config import (
     DatasetSpecification,
     ExportStrategy,
@@ -274,6 +283,8 @@ EXIT_OK = 0
 EXIT_RUNTIME_ERROR = 1
 EXIT_CONFIG_ERROR = 2
 EXIT_INTERRUPTED = 130
+
+_checkpoint_run_lock: CheckpointRunLock | None = None
 
 _event_reporter: JsonlEventReporter | None = _PREIMPORT_EVENT_REPORTER
 _event_output_enabled = _PREIMPORT_EVENT_REPORTER is not None
@@ -511,7 +522,7 @@ def obtain_export_strategy(
     )
 
 
-def run() -> int:
+def _run() -> int:
     if _event_format_from_args(sys.argv[1:]) == "jsonl" and _event_reporter is None:
         _enable_event_output()
 
@@ -570,6 +581,11 @@ def run() -> int:
 
     if settings.event_format == "jsonl" and _event_reporter is None:
         _enable_event_output()
+
+    if settings.checkpoint_action not in (None, "continue", "restart"):
+        raise CliConfigurationError(
+            "--checkpoint-action must be 'continue' or 'restart'."
+        )
 
     if settings.check_config:
         print("Configuration is valid.")
@@ -707,14 +723,72 @@ def run() -> int:
         + ".jsonl",
     )
 
+    global _checkpoint_run_lock
+    _checkpoint_run_lock = CheckpointRunLock(study_checkpoint_file)
+    try:
+        _checkpoint_run_lock.acquire()
+    except CheckpointAlreadyRunning as error:
+        _checkpoint_run_lock = None
+        raise CliConfigurationError(str(error)) from error
+
+    checkpoint_was_present = os.path.exists(study_checkpoint_file)
+    if (
+        settings.checkpoint_action == "continue"
+        and settings.evaluate_model is None
+        and not reproduction_mode
+        and not checkpoint_was_present
+    ):
+        raise CliConfigurationError(
+            f"--checkpoint-action continue was requested, but no checkpoint exists "
+            f"for {settings.model!r}."
+        )
+    if checkpoint_was_present and os.path.getsize(study_checkpoint_file) == 0:
+        raise RuntimeError(
+            f"Checkpoint journal '{study_checkpoint_file}' is empty and may be "
+            "damaged; it was preserved for diagnosis."
+        )
+
     lock_obj = JournalFileOpenLock(study_checkpoint_file)
     backend = JournalFileBackend(study_checkpoint_file, lock_obj=lock_obj)
     storage = JournalStorage(backend)
 
     try:
-        existing_study = storage.get_all_studies()[0]
-    except IndexError:
-        existing_study = None
+        existing_studies = storage.get_all_studies()
+    except Exception as error:
+        raise RuntimeError(
+            f"Checkpoint journal '{study_checkpoint_file}' is damaged and could "
+            f"not be read; it was preserved for diagnosis: {format_exception(error)}"
+        ) from error
+
+    if checkpoint_was_present and not existing_studies:
+        raise RuntimeError(
+            f"Checkpoint journal '{study_checkpoint_file}' has no Optuna study; "
+            "it was preserved for diagnosis."
+        )
+
+    named_studies = [
+        study for study in existing_studies if study.study_name == "heretic"
+    ]
+    if existing_studies and len(named_studies) != 1:
+        names = ", ".join(repr(study.study_name) for study in existing_studies)
+        raise RuntimeError(
+            f"Checkpoint journal '{study_checkpoint_file}' contains an unexpected "
+            f"Optuna study ({names}); it was preserved."
+        )
+    try:
+        existing_study = (
+            optuna.load_study(study_name="heretic", storage=storage)
+            if named_studies
+            else None
+        )
+    except Exception as error:
+        raise RuntimeError(
+            f"Checkpoint journal '{study_checkpoint_file}' is damaged and could "
+            f"not be loaded; it was preserved for diagnosis: {format_exception(error)}"
+        ) from error
+    resuming_study = False
+    base_trial_budget = settings.n_trials
+    resume_configuration = settings.model_dump(mode="json")
 
     if (
         existing_study is not None
@@ -723,7 +797,21 @@ def run() -> int:
     ):
         choices = []
 
-        if existing_study.user_attrs["finished"]:
+        finished_trial_count = completed_trial_count(existing_study)
+        stored_budget = existing_study.user_attrs.get(
+            "trial_budget",
+            existing_study.user_attrs.get("settings", ""),
+        )
+        if isinstance(stored_budget, str):
+            try:
+                stored_budget = json.loads(stored_budget).get("n_trials")
+            except (json.JSONDecodeError, AttributeError):
+                stored_budget = None
+        if not isinstance(stored_budget, int):
+            stored_budget = settings.n_trials
+        is_finished = finished_trial_count >= stored_budget
+
+        if is_finished:
             if settings.checkpoint_action is None:
                 print()
                 print(
@@ -744,7 +832,7 @@ def run() -> int:
                 print()
                 print(
                     "[yellow]You have already processed this model, but the run was interrupted.[/] "
-                    "You can continue the previous run from where it stopped. This will override any specified settings. "
+                    "You can continue the previous run when its configuration and trial budget match the checkpoint. "
                     "Alternatively, you can ignore the previous run and start from scratch. "
                     "This will delete the checkpoint file and all results from the previous run."
                 )
@@ -786,16 +874,91 @@ def run() -> int:
             return
 
         if action == "continue":
-            settings = Settings.model_validate_init_only(
-                json.loads(existing_study.user_attrs["settings"]), settings
+            attrs = existing_study.user_attrs
+            try:
+                saved_settings = json.loads(attrs["settings"])
+            except (KeyError, json.JSONDecodeError, TypeError) as error:
+                raise CliConfigurationError(
+                    "The checkpoint has no valid saved settings, so it cannot be "
+                    "resumed safely. The journal was preserved; use "
+                    "--checkpoint-action restart to start a new run."
+                ) from error
+
+            recorded_configuration = attrs.get("resume_configuration", saved_settings)
+            if not isinstance(recorded_configuration, dict):
+                raise CliConfigurationError(
+                    "The checkpoint has invalid configuration metadata and cannot "
+                    "be resumed safely. The journal was preserved."
+                )
+            requested_configuration = inherit_recorded_revisions(
+                settings.model_dump(mode="json"), recorded_configuration
             )
+            recorded_base_budget = attrs.get(
+                "base_trial_budget", recorded_configuration.get("n_trials")
+            )
+            if not isinstance(recorded_base_budget, int):
+                recorded_base_budget = saved_settings.get("n_trials")
+            if not isinstance(recorded_base_budget, int) or recorded_base_budget < 1:
+                raise CliConfigurationError(
+                    "The checkpoint has an invalid original trial budget and "
+                    "cannot be resumed safely. The journal was preserved."
+                )
+            if settings.n_trials != recorded_base_budget:
+                raise CliConfigurationError(
+                    "Checkpoint trial budget does not match the requested "
+                    f"configuration ({recorded_base_budget} expected, "
+                    f"{settings.n_trials} requested). Use the original budget, "
+                    "add trials from the results menu, or restart. The journal "
+                    "was preserved."
+                )
+
+            differences = resume_configuration_differences(
+                requested_configuration,
+                recorded_configuration,
+                allow_added_plugin_defaults="resume_configuration" not in attrs,
+            )
+            if differences:
+                fields = ", ".join(differences[:8])
+                if len(differences) > 8:
+                    fields += f", and {len(differences) - 8} more"
+                raise CliConfigurationError(
+                    f"Checkpoint configuration is incompatible (changed: {fields}). "
+                    "Restore the original configuration or use "
+                    "--checkpoint-action restart. The journal was preserved."
+                )
+
+            resume_configuration = requested_configuration
+            settings = Settings.model_validate(
+                restore_checkpoint_plugin_settings(
+                    requested_configuration, saved_settings
+                )
+            )
+            base_trial_budget = recorded_base_budget
+            current_budget = attrs.get("trial_budget", saved_settings["n_trials"])
+            if not isinstance(current_budget, int) or current_budget < 1:
+                raise CliConfigurationError(
+                    "The checkpoint has an invalid trial budget and cannot be "
+                    "resumed safely. The journal was preserved."
+                )
+            settings.n_trials = current_budget
+            resuming_study = True
         elif action == "restart":
             os.unlink(study_checkpoint_file)
             backend = JournalFileBackend(study_checkpoint_file, lock_obj=lock_obj)
             storage = JournalStorage(backend)
+            existing_study = None
+            resuming_study = False
+            base_trial_budget = settings.n_trials
+            resume_configuration = settings.model_dump(mode="json")
 
     def load_model(_settings: Settings) -> Model:
         model = Model(settings)
+        resolved_model_commit = getattr(
+            getattr(model.model, "config", None), "_commit_hash", None
+        )
+        if settings.model_commit is None and isinstance(resolved_model_commit, str):
+            settings.model_commit = resolved_model_commit
+            model.revision_kwargs["revision"] = resolved_model_commit
         print()
         print_memory_usage()
 
@@ -1061,6 +1224,7 @@ def run() -> int:
         modifier_name = modifier_entry.name
 
         def write_plugin_settings_to_config() -> None:
+            nonlocal resume_configuration
             # Plugins may mutate their settings at any time (e.g. pinning dataset
             # commits during initialization, or resolving values during scoring),
             # so the effective plugin settings are recorded immediately before
@@ -1070,6 +1234,10 @@ def run() -> int:
             modifier.write_settings_to_config(
                 "modifier",
                 modifier_entry.config.instance_name,
+            )
+            effective_settings = settings.model_dump(mode="json")
+            resume_configuration = inherit_recorded_revisions(
+                resume_configuration, effective_settings
             )
 
         # Clear cache before starting the optimization study.
@@ -1161,26 +1329,34 @@ def run() -> int:
 
             write_plugin_settings_to_config()
             study.set_user_attr("settings", settings.model_dump_json())
+            study.set_user_attr("resume_configuration", resume_configuration)
+            study.set_user_attr("base_trial_budget", base_trial_budget)
+            study.set_user_attr("trial_budget", settings.n_trials)
             study.set_user_attr("finished", False)
 
-            start_index = trial_index = len(study.trials)
-            if start_index > 0:
+            if resuming_study:
+                fail_interrupted_trials(study)
+
+            completed_count = completed_trial_count(study)
+            start_index = trial_index = completed_count
+            if len(study.trials) > 0 and completed_count < settings.n_trials:
                 print()
                 print("Resuming existing study.")
 
             try:
-                study.optimize(
-                    objective_wrapper,
-                    n_trials=settings.n_trials - len(study.trials),
-                )
+                remaining_trials = settings.n_trials - completed_count
+                if remaining_trials > 0:
+                    study.optimize(objective_wrapper, n_trials=remaining_trials)
             except KeyboardInterrupt:
                 # This additional handler takes care of the small chance that KeyboardInterrupt
                 # is raised just between trials, which wouldn't be caught by the handler
                 # defined in objective_wrapper above.
                 pass
 
-            if len(study.trials) == settings.n_trials:
-                study.set_user_attr("finished", True)
+            completed_count = completed_trial_count(study)
+            study.set_user_attr("finished", completed_count >= settings.n_trials)
+            study.set_user_attr("settings", settings.model_dump_json())
+            study.set_user_attr("trial_budget", settings.n_trials)
         return OptimizationResult(
             value={
                 "study": study,
@@ -1390,21 +1566,25 @@ def run() -> int:
                         if n_additional_trials == 0:
                             continue
 
-                        settings.n_trials = len(study.trials) + n_additional_trials
+                        completed_before = completed_trial_count(study)
+                        settings.n_trials = completed_before + n_additional_trials
                         write_plugin_settings_to_config()
                         study.set_user_attr("settings", settings.model_dump_json())
+                        study.set_user_attr("trial_budget", settings.n_trials)
                         study.set_user_attr("finished", False)
 
                         try:
                             study.optimize(
                                 objective_wrapper,
-                                n_trials=settings.n_trials - len(study.trials),
+                                n_trials=settings.n_trials - completed_before,
                             )
                         except KeyboardInterrupt:
                             pass
 
-                        if len(study.trials) == settings.n_trials:
-                            study.set_user_attr("finished", True)
+                        completed_after = completed_trial_count(study)
+                        study.set_user_attr(
+                            "finished", completed_after >= settings.n_trials
+                        )
 
                         break
 
@@ -2100,6 +2280,18 @@ def run() -> int:
         )
 
     return EXIT_OK
+
+
+def run() -> int:
+    """Release the process lock on every normal or exceptional exit."""
+
+    global _checkpoint_run_lock
+    try:
+        return _run()
+    finally:
+        if _checkpoint_run_lock is not None:
+            _checkpoint_run_lock.release()
+            _checkpoint_run_lock = None
 
 
 def main() -> int:
