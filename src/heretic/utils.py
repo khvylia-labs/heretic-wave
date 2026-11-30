@@ -346,7 +346,7 @@ def get_readme_intro(
 
     return f"""# This is a {settings.modified_model_type} version of {
         model_link
-    }, made using [Heretic](https://heretic-project.org) v{version("heretic-llm")}
+    }, made using [Heretic Wave](https://github.com/khvylia-labs/heretic-wave) v{version("heretic-wave")}
 {reproducibility_instructions}
 ## {modifier.modifier_name} parameters
 
@@ -605,13 +605,13 @@ This directory contains the necessary information and assets to reproduce the re
 
 > [!TIP]
 > You can automate this process, including all verification steps, by downloading the `reproduce.json` file and running
-> `heretic --reproduce reproduce.json`.
+> `heretic-wave --reproduce reproduce.json`.
 
 {system_instructions}1. Install the exact version of Heretic indicated in the **Environment** section above, from its original source.
 1. Install the packages listed in `requirements.txt`: `pip install -r requirements.txt`
 1. Install the correct version of PyTorch: `{pytorch_install_command}`
 1. Place the provided `config.toml` in your working directory.
-1. Run Heretic without any additional arguments: `heretic`
+1. Run Heretic Wave without any additional arguments: `heretic-wave`
 1. Wait for the run to finish, then select trial **{trial.user_attrs["index"]}** and export the model.
 1. Verify that the weight files have been exactly reproduced by comparing their SHA-256 hashes against those in `SHA256SUMS.txt`:
    `sha256sum -c SHA256SUMS.txt` (or look at the hashes online if you uploaded to Hugging Face)

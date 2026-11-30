@@ -1,7 +1,7 @@
 [project]
-name = "heretic-llm"
+name = "heretic-wave"
 version = "2.2.0.dev0"
-description = "Training-free language model modification"
+description = "Training-free language model modification, continued as Heretic Wave"
 readme = "README.md"
 license = "AGPL-3.0-or-later"
 authors = [
@@ -54,13 +54,15 @@ dev = [
 ]
 
 [project.urls]
-Homepage = "https://heretic-project.org"
-Documentation = "https://heretic-project.org/tutorial"
-Repository = "https://github.com/p-e-w/heretic.git"
-Issues = "https://github.com/p-e-w/heretic/issues"
-Changelog = "https://github.com/p-e-w/heretic/releases"
+Homepage = "https://github.com/khvylia-labs/heretic-wave"
+Documentation = "https://github.com/khvylia-labs/heretic-wave/tree/master/docs"
+Repository = "https://github.com/khvylia-labs/heretic-wave.git"
+Issues = "https://github.com/khvylia-labs/heretic-wave/issues"
+Changelog = "https://github.com/khvylia-labs/heretic-wave/releases"
 
 [project.scripts]
+heretic-wave = "heretic.main:main"
+# Transitional command retained for existing Heretic users.
 heretic = "heretic.main:main"
 
 [build-system]
@@ -90,4 +92,5 @@ url = "https://download.pytorch.org/whl/cpu"
 explicit = true
 
 [tool.uv.build-backend]
+# Keep the original import package for existing `heretic.*` imports.
 module-name = "heretic"
