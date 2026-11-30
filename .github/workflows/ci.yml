@@ -7,6 +7,9 @@ on:
     branches: [master]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   checks:
     name: Check and build (${{ matrix.os }}, Python ${{ matrix.python-version }})
@@ -66,3 +69,40 @@ jobs:
           uv pip install --python .venv/bin/python --reinstall --no-deps "$wheel"
           uv run --no-sync heretic-wave --help >/dev/null
           uv run --no-sync heretic --help >/dev/null
+
+  model-regressions:
+    name: Tiny-model regressions (Linux CPU)
+    if: github.event_name == 'workflow_dispatch'
+    needs: checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      HF_HOME: ${{ runner.temp }}/huggingface
+      PYTHONUNBUFFERED: "1"
+
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v6
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+          cache-dependency-glob: |
+            uv.lock
+            tests/**/config.toml
+
+      - name: Set up Python 3.12
+        run: uv python install 3.12
+
+      - name: Cache Hugging Face models and datasets
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/huggingface
+          key: hf-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('uv.lock', 'tests/**/config.toml') }}
+
+      - name: Install dependencies
+        run: uv sync --locked --all-extras --dev
+
+      - name: Run model/hash regressions
+        run: uv run tests/run_tests.py --hash-label ci

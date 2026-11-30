@@ -11,11 +11,12 @@ The quick checks in [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) ru
 pushes to `master`, pull requests targeting `master`, and manual dispatch. They
 install the locked dependencies, run formatting, lint, type and unit checks, build
 the wheel, install that wheel, and invoke both CLI entry points. These checks do not
-download model weights.
+download model weights. The model regressions are a separate job that runs only on
+manual dispatch, after the quick-check matrix succeeds.
 
 | Target | Automated quick checks | Model/hash regressions | Where to run |
 | --- | --- | --- | --- |
-| Linux x86_64, CPU | Yes: Python 3.10, 3.12 and 3.15 on `ubuntu-24.04`. | Yes, on demand; it selects `SHA256SUMS.ci*`, falling back to `SHA256SUMS.linux*` only for tests without a CI baseline. | Open **Actions → Model regressions → Run workflow**; it uses `ubuntu-24.04` and Python 3.12. |
+| Linux x86_64, CPU | Yes: Python 3.10, 3.12 and 3.15 on `ubuntu-24.04`. | Yes, on demand; it selects `SHA256SUMS.ci*`, falling back to `SHA256SUMS.linux*` only for tests without a CI baseline. | Open **Actions → CI → Run workflow**; the manual run adds the Linux regression job after quick checks, using Python 3.12. |
 | macOS arm64 | Yes: Python 3.12 on `macos-15`. | No automated model run yet: the repository has no macOS checksum baseline. | Quick checks run on PR/push; replay a model locally on Apple Silicon and add its `SHA256SUMS.macos` hashes before enabling model regressions there. |
 | CUDA | No configured CUDA or self-hosted GPU runner. | No automated run. | On a CUDA host, install the locked environment, replace the CPU PyTorch wheels with wheels matching that host, then run the command below. |
 
@@ -42,7 +43,7 @@ uv run --no-sync tests/run_tests.py
 Replace `cuXXX` with the CUDA index supported by the target host. This path is a
 manual recipe, not an automatic CI job.
 
-The model workflow caches Hugging Face downloads under its `HF_HOME`; cache keys
+The model job caches Hugging Face downloads under its `HF_HOME`; cache keys
 include `uv.lock` and `tests/**/config.toml`, so dependency or model-config changes
 start a fresh cache. Each model test must pin its model revision with the immutable
 commit SHA in `model_commit` (including classifier models); do not use a branch or
@@ -140,16 +141,16 @@ uv run run_tests.py
 
 This time, the tests should **PASS** because we added the new hashes which are *expected* to be reproduced on the same system.
 
-6. After that, push the `SHA256SUMS.LABEL` files and run **Model regressions** from GitHub Actions for the Linux CI baseline. CI selects `SHA256SUMS.ci*`; cases without a CI file use `SHA256SUMS.linux*`.
+6. After that, push the `SHA256SUMS.LABEL` files and manually dispatch **CI** from GitHub Actions for the Linux baseline. CI selects `SHA256SUMS.ci*`; cases without a CI file use `SHA256SUMS.linux*`.
 
 > [!NOTE]
-> Model regressions are intentionally separate from quick CI and run only when manually dispatched. Quick CI runs for pull requests targeting `master` and pushes to `master`.
+> Model regressions are a separate CI job and run only when **CI** is manually dispatched. Quick CI runs for pull requests targeting `master` and pushes to `master`.
 
 Since **PyTorch** does *not* guarantee exact cross-system reproducibility regardless of configuration, multiple valid hashes can be provided for each output file. The above update must be performed for each `TEST_MODEL_DIR` and on each type of system *(or at least your system plus the GitHub CI, e.g. Linux or Windows + GitHub CI)*.
 
 For this, copy the `Actual hash` value for *each* **unidentical** file into a new `SHA256SUMS.ci` file.
 
-7. After that, push the `SHA256SUMS.ci` files and run **Model regressions** again.
+7. After that, push the `SHA256SUMS.ci` files and manually dispatch **CI** again.
 
 This time the tests *should* **PASS** because we added the new hashes which are *expected* to be reproduced on the CI.
 
