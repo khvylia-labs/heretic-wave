@@ -96,6 +96,9 @@ for available configuration options. Wave loads the configuration from
 `config.toml` in the working directory by default, or from the file path in the
 `HERETIC_CONFIG_FILE` environment variable, retained for compatibility.
 
+For scripts and automation, see the [configuration check, non-interactive CLI,
+and JSONL event stream guide](/docs/hw-202-cli-events.md).
+
 > [!IMPORTANT]
 >
 > Configuration files made for Heretic 1.x are **not** compatible with Heretic 2.x!

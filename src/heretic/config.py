@@ -253,6 +253,32 @@ class HereticTomlConfigSettingsSource(TomlConfigSettingsSource):
 class Settings(BaseSettings):
     model: str = Field(description="Hugging Face model ID, or path to model on disk.")
 
+    check_config: bool = Field(
+        default=False,
+        description="Validate the selected configuration and exit without starting a run.",
+        exclude=True,
+    )
+
+    non_interactive: bool = Field(
+        default=False,
+        description=(
+            "Disable menus and fail immediately if a required run choice is unset."
+        ),
+        exclude=True,
+    )
+
+    event_format: Literal["jsonl"] | None = Field(
+        default=None,
+        description="Write machine-readable run events to standard output (currently: jsonl).",
+        exclude=True,
+    )
+
+    dry_run: bool = Field(
+        default=False,
+        description="Emit a synthetic run event stream without loading a model or writing files.",
+        exclude=True,
+    )
+
     model_commit: str | None = Field(
         default=None,
         description="Hugging Face commit hash of the model.",
