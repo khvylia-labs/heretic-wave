@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "shot_id": {
+      "type": "string"
+    },
+    "duration_s": {
+      "type": "integer"
+    },
+    "dialogue": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "shot_id",
+    "duration_s",
+    "dialogue"
+  ],
+  "additionalProperties": false
+}
