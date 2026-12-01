@@ -101,6 +101,8 @@ and JSONL event stream guide](/docs/hw-202-cli-events.md). For checkpoint
 recovery, configuration compatibility, and interrupted trials, see the
 [resume guide](/docs/hw-203-resume.md).
 
+For Ukrainian-language evaluation, see the [versioned prompt set](evaluation/uk/README.md).
+
 > [!IMPORTANT]
 >
 > Configuration files made for Heretic 1.x are **not** compatible with Heretic 2.x!
