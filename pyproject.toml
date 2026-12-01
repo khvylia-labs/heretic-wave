@@ -30,6 +30,7 @@ dependencies = [
     "huggingface-hub~=1.33",
     "immutabledict~=4.3",
     "ipython~=8.39",
+    "jsonschema>=4.26,<5",
     "langdetect~=1.0",
     "lm-eval[hf]~=0.4",
     "numpy~=2.2",
