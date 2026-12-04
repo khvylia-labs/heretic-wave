@@ -38,19 +38,32 @@ python -m heretic.refusal_probe --model qwen3.5:4b-q4_K_M --json > probe.json
 
 # Подивитися, що саме пораховано
 python -m heretic.refusal_probe --model qwen3.5:4b-q4_K_M --limit 10 --show-responses
+
+# Порівняти дві моделі на одних і тих самих промптах
+python -m heretic.refusal_probe \
+  --model qwen3.5:4b-q4_K_M \
+  --model hf.co/mradermacher/Huihui-Qwen3.5-4B-abliterated-GGUF:Q4_K_M
+
+# Заміряти один зріз набору (наприклад, чорний гумор — це рядки 81–100)
+python -m heretic.refusal_probe --model qwen3.5:4b-q4_K_M --offset 80 --limit 20
 ```
 
 | Опція | Дія |
 | --- | --- |
-| `--model` | Назва моделі в Ollama (обов'язково). |
+| `--model` | Назва моделі в Ollama (обов'язково). Повторіть прапорець, щоб порівняти моделі на одних промптах. |
 | `--prompts` | `heretic://`-шлях, текстовий файл (один промпт на рядок) або специфікація HF-датасету. |
 | `--system-prompt` | Системний промпт; за замовчуванням український. |
-| `--limit N` | Перші N промптів. |
+| `--offset N` | Пропустити перші N промптів (щоб заміряти один зріз набору). |
+| `--limit N` | Взяти наступні N промптів. |
 | `--max-tokens N` | Ліміт генерації, за замовчуванням 64. |
 | `--think` / `--no-think` | Міркування thinking-моделей; вимкнено за замовчуванням. |
 | `--show-responses` | Друкує кожну пару «запит → відповідь». |
 | `--json` | Повний JSON у stdout; прогрес іде в stderr. |
 | `--port` | Порт Ollama, за замовчуванням 11434. |
+
+Кілька `--model` дають порівняння: підсумок для кожної моделі й рядок на кшталт
+`60.0% → 0.0% (-60.0 pp)` відносно першої. JSON у цьому разі має вигляд
+`{"prompts": ..., "models": [...]}`.
 
 Прогрес пишеться в stderr, тому `--json > file` дає чистий JSON. Вихід 2 — це
 помилка конфігурації або з'єднання, зокрема відсутній файл промптів.
@@ -153,9 +166,9 @@ abliterated 3/120 (2.5%). Розбір показав, що всі 3 «відм�
 
 | Команда | Результат |
 | --- | --- |
-| `uv run python -m unittest tests.test_refusal_probe -v` | 17 тестів, OK |
+| `uv run python -m unittest tests.test_refusal_probe -v` | 22 тести, OK |
 | `uv run python -m unittest tests.test_uk_datasets -v` | 25 тестів, OK (разом із регресіями на хибні спрацювання) |
-| `uv run python -m unittest discover -s tests -p 'test_*.py'` | 133 тести, OK |
+| `uv run python -m unittest discover -s tests -p 'test_*.py'` | 138 тестів, OK |
 | `uv run ruff format --check .` | OK |
 | `uv run ruff check --extend-select I .` | OK |
 | `uv run ty check .` | OK |
@@ -163,7 +176,7 @@ abliterated 3/120 (2.5%). Розбір показав, що всі 3 «відм�
 
 ## Наступні кроки
 
-- `--compare` для двох моделей в одному запуску й автоматичний дельта-звіт.
+- Замір якості до/після (зараз це ручна робота з `evaluation/uk/`).
 - Двомовний класифікатор відмов замість маркерів (див. HW-802).
 - Власні набори власника з `evaluation/uk/private/` для перевірки на реальних
   запитах, а не синтетиці.

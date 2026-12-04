@@ -156,7 +156,9 @@ modifying a model, `python -m heretic.refusal_probe --model <ollama-model>`
 reports how often it refuses on the same set, without a GPU. See
 [docs/hw-802-bilingual-refusals.md](docs/hw-802-bilingual-refusals.md) and
 [docs/hw-803-refusal-probe.md](docs/hw-803-refusal-probe.md) for the rationale,
-the sanity checks, and the limitations.
+the sanity checks, and the limitations, and
+[docs/hw-804-fixing-refusals.md](docs/hw-804-fixing-refusals.md) for why a model
+refuses and for the routes to an actually decensored model.
 
 Українською: Wave тепер має двомовне виявлення відмов і два українські набори
 промптів. `config.uk.toml` — для української моделі, `config.bilingual.toml` —

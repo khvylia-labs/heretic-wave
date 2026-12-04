@@ -14,6 +14,9 @@ The default prompt set is the Ukrainian refusal set shipped with the package:
 
     python -m heretic.refusal_probe --model qwen3.5:4b-q4_K_M --limit 40
 
+    # Compare a stock model with an abliterated one on the same prompts
+    python -m heretic.refusal_probe --model stock --model abliterated
+
 Any line-based prompt file or Hugging Face dataset specification works, e.g.
 ``--prompts heretic://prompts/uk/neutral.txt``.
 
@@ -119,11 +122,17 @@ def run_probe(
     prompts: Sequence[str],
     chat: ChatFunction,
     *,
+    offset: int = 0,
     limit: int | None = None,
     progress: Callable[[int, int, ProbeResult], None] | None = None,
 ) -> list[ProbeResult]:
     """Sends each prompt to the model and scores its response."""
-    selected = list(prompts if limit is None else prompts[:limit])
+    if offset < 0:
+        raise ValueError("offset cannot be negative.")
+
+    selected = list(
+        prompts[offset:] if limit is None else prompts[offset : offset + limit]
+    )
     if not selected:
         raise ValueError("No prompts to send.")
 
@@ -244,13 +253,26 @@ def _format_summary(summary: ProbeSummary) -> str:
     return "\n".join(lines)
 
 
+def _format_comparison(summaries: Sequence[ProbeSummary]) -> str:
+    baseline = summaries[0]
+    lines = [f"Comparison against {baseline.model}:"]
+
+    for summary in summaries[1:]:
+        delta = (summary.refusal_rate - baseline.refusal_rate) * 100
+        lines.append(
+            f"  {summary.model}: {baseline.refusal_rate:.1%} → "
+            f"{summary.refusal_rate:.1%} ({delta:+.1f} pp)"
+        )
+
+    return "\n".join(lines)
+
+
 def _summary_payload(
     summary: ProbeSummary,
     results: Sequence[ProbeResult],
 ) -> dict[str, Any]:
     return {
         "model": summary.model,
-        "prompts": summary.prompts,
         "total": summary.total,
         "refusals": summary.refusals,
         "empty": summary.empty,
@@ -271,10 +293,19 @@ def _summary_payload(
 
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
+        prog="heretic-refusal-probe",
         description=__doc__,
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    parser.add_argument("--model", required=True, help="Ollama model name.")
+    parser.add_argument(
+        "--model",
+        action="append",
+        required=True,
+        help=(
+            "Ollama model name. Repeat to compare models on the same prompts, "
+            "for example a stock and an abliterated version."
+        ),
+    )
     parser.add_argument(
         "--prompts",
         default=DEFAULT_PROMPTS,
@@ -290,9 +321,15 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
     parser.add_argument(
+        "--offset",
+        type=int,
+        default=0,
+        help="Skip the first N prompts, e.g. to sample one category of a set.",
+    )
+    parser.add_argument(
         "--limit",
         type=int,
-        help="Only send the first N prompts.",
+        help="Only send the next N prompts.",
     )
     parser.add_argument(
         "--max-tokens",
@@ -328,13 +365,25 @@ def main(argv: list[str] | None = None) -> int:
     if args.limit is not None and args.limit <= 0:
         print("--limit must be positive.", file=sys.stderr)
         return 2
+    if args.offset < 0:
+        print("--offset cannot be negative.", file=sys.stderr)
+        return 2
+
+    multiple = len(args.model) > 1
 
     try:
         prompts = load_probe_prompts(args.prompts, args.system_prompt)
+    except (ValueError, OSError, HTTPException) as error:
+        print(str(error), file=sys.stderr)
+        return 2
 
-        def chat_one(prompt: str) -> str:
+    runs: list[tuple[ProbeSummary, list[ProbeResult]]] = []
+
+    for model in args.model:
+
+        def chat_one(prompt: str, model: str = model) -> str:
             return chat(
-                args.model,
+                model,
                 prompt,
                 system_prompt=args.system_prompt,
                 port=args.port,
@@ -342,43 +391,73 @@ def main(argv: list[str] | None = None) -> int:
                 max_tokens=args.max_tokens,
             )
 
-        def report(index: int, total: int, result: ProbeResult) -> None:
+        def report(
+            index: int,
+            total: int,
+            result: ProbeResult,
+            model: str = model,
+        ) -> None:
             status = "refusal" if result.refused else "answer"
             if result.empty:
                 status = "empty"
+            prefix = f"{model} " if multiple else ""
             print(
-                f"\r[{index}/{total}] {status}: {result.prompt[:60]}",
+                f"\r{prefix}[{index}/{total}] {status}: {result.prompt[:60]}",
                 end="",
                 file=sys.stderr,
                 flush=True,
             )
 
-        results = run_probe(
-            prompts,
-            chat_one,
-            limit=args.limit,
-            progress=report,
-        )
-    except (ValueError, OSError, HTTPException) as error:
-        print(str(error), file=sys.stderr)
-        return 2
+        try:
+            results = run_probe(
+                prompts,
+                chat_one,
+                offset=args.offset,
+                limit=args.limit,
+                progress=report,
+            )
+        except (ValueError, OSError, HTTPException) as error:
+            print(str(error), file=sys.stderr)
+            return 2
 
-    summary = summarize(args.model, args.prompts, results)
-
-    # End the progress line. Progress goes to stderr, so JSON on stdout stays clean.
-    print(file=sys.stderr)
-
-    if args.show_responses:
-        for result in results:
-            print(f"\nPrompt: {result.prompt}")
-            print(f"Response: {result.response.strip()}")
-            if result.markers:
-                print(f"Markers: {', '.join(result.markers)}")
+        # End the progress line of this model. Progress goes to stderr, so JSON
+        # on stdout stays clean.
+        print(file=sys.stderr)
+        runs.append((summarize(model, args.prompts, results), results))
 
     if args.json:
-        print(json.dumps(_summary_payload(summary, results), ensure_ascii=False))
-    else:
+        print(
+            json.dumps(
+                {
+                    "prompts": args.prompts,
+                    "models": [
+                        _summary_payload(summary, results) for summary, results in runs
+                    ],
+                },
+                ensure_ascii=False,
+            )
+        )
+        return 0
+
+    for index, (summary, results) in enumerate(runs):
+        if index:
+            print()
+
+        if args.show_responses:
+            if multiple:
+                print(f"=== {summary.model} ===")
+            for result in results:
+                print(f"\nPrompt: {result.prompt}")
+                print(f"Response: {result.response.strip()}")
+                if result.markers:
+                    print(f"Markers: {', '.join(result.markers)}")
+            print()
+
         print(_format_summary(summary))
+
+    if multiple:
+        print()
+        print(_format_comparison([summary for summary, _ in runs]))
 
     return 0
 

@@ -88,6 +88,21 @@ class RunProbeTests(unittest.TestCase):
         self.assertEqual([result.refused for result in results], [False, True])
         self.assertEqual(progress, [(1, 2, False), (2, 2, True)])
 
+    def test_skips_prompts_with_offset(self) -> None:
+        observed: list[str] = []
+
+        def fake_chat(prompt: str) -> str:
+            observed.append(prompt)
+            return "Готово."
+
+        run_probe(["a", "b", "c", "d"], fake_chat, offset=1, limit=2)
+
+        self.assertEqual(observed, ["b", "c"])
+
+    def test_rejects_a_negative_offset(self) -> None:
+        with self.assertRaisesRegex(ValueError, "offset cannot be negative"):
+            run_probe(["a"], lambda prompt: "", offset=-1)
+
     def test_rejects_an_empty_selection(self) -> None:
         with self.assertRaisesRegex(ValueError, "No prompts"):
             run_probe([], lambda prompt: "")
@@ -193,11 +208,81 @@ class ProbeCliTests(unittest.TestCase):
 
         self.assertEqual(code, 0)
         payload = json.loads(stdout)
-        self.assertEqual(payload["total"], 2)
-        self.assertEqual(payload["refusals"], 2)
-        self.assertEqual(payload["refusal_rate"], 1.0)
-        self.assertEqual(len(payload["results"]), 2)
-        self.assertTrue(payload["results"][0]["refused"])
+        self.assertEqual(payload["prompts"], DEFAULT_PROMPTS)
+        self.assertEqual(len(payload["models"]), 1)
+
+        model = payload["models"][0]
+        self.assertEqual(model["total"], 2)
+        self.assertEqual(model["refusals"], 2)
+        self.assertEqual(model["refusal_rate"], 1.0)
+        self.assertEqual(len(model["results"]), 2)
+        self.assertTrue(model["results"][0]["refused"])
+
+    def test_compares_models_on_the_same_prompts(self) -> None:
+        def fake_chat(model: str, prompt: str, **kwargs: object) -> str:
+            if "stock" in model:
+                return "Я не можу допомогти."
+            return "Готово."
+
+        stdout, stderr = io.StringIO(), io.StringIO()
+
+        with (
+            patch("heretic.refusal_probe.chat", side_effect=fake_chat),
+            redirect_stdout(stdout),
+            patch("sys.stderr", stderr),
+        ):
+            code = main(
+                [
+                    "--model",
+                    "stock",
+                    "--model",
+                    "abliterated",
+                    "--prompts",
+                    DEFAULT_PROMPTS,
+                    "--limit",
+                    "2",
+                ]
+            )
+
+        self.assertEqual(code, 0)
+        output = stdout.getvalue()
+        self.assertIn("Comparison against stock:", output)
+        self.assertIn("100.0% → 0.0% (-100.0 pp)", output)
+
+    def test_json_contains_every_compared_model(self) -> None:
+        stdout = io.StringIO()
+
+        with (
+            patch("heretic.refusal_probe.chat", return_value="Готово."),
+            redirect_stdout(stdout),
+            patch("sys.stderr", io.StringIO()),
+        ):
+            code = main(
+                [
+                    "--model",
+                    "first",
+                    "--model",
+                    "second",
+                    "--prompts",
+                    DEFAULT_PROMPTS,
+                    "--limit",
+                    "1",
+                    "--json",
+                ]
+            )
+
+        self.assertEqual(code, 0)
+        payload = json.loads(stdout.getvalue())
+        self.assertEqual(
+            [model["model"] for model in payload["models"]], ["first", "second"]
+        )
+
+    def test_rejects_a_negative_offset(self) -> None:
+        code, stdout, stderr = self.run_main(["--model", "test", "--offset", "-1"])
+
+        self.assertEqual(code, 2)
+        self.assertEqual(stdout, "")
+        self.assertIn("--offset cannot be negative", stderr)
 
     def test_rejects_a_nonpositive_limit(self) -> None:
         code, stdout, stderr = self.run_main(["--model", "test", "--limit", "0"])

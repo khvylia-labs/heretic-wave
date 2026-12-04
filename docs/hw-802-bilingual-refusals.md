@@ -113,7 +113,7 @@ python -m heretic.refusal_probe --model qwen3.5:4b-q4_K_M \
 | Команда | Результат |
 | --- | --- |
 | `uv run python -m unittest tests.test_uk_datasets -v` | 25 тестів, OK |
-| `uv run python -m unittest discover -s tests -p 'test_*.py'` | 133 тести, OK |
+| `uv run python -m unittest discover -s tests -p 'test_*.py'` | 138 тестів, OK |
 | `python -m heretic.refusal_probe` на stock і abliterated моделях | [HW-803](hw-803-refusal-probe.md) |
 | `uv run ruff format --check .` | OK |
 | `uv run ruff check --extend-select I .` | OK |
