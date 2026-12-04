@@ -13,6 +13,11 @@ jobs:
   checks:
     name: Check and build (${{ matrix.os }}, Python ${{ matrix.python-version }})
     runs-on: ${{ matrix.os }}
+    # GitHub cancels the macOS job before it starts once the account's macOS
+    # minutes are exhausted, which would otherwise fail an otherwise green run.
+    # Keep the smoke check for accounts that have minutes; macOS is also
+    # exercised locally on the project's M1 Pro (see docs/hw-501).
+    continue-on-error: ${{ matrix.os == 'macos-15' }}
     strategy:
       fail-fast: false
       matrix:
