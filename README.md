@@ -134,6 +134,34 @@ save the model, upload it to Hugging Face, chat with it to test how well it work
 run standard benchmarks on it, or any combination of those actions.
 
 
+## Ukrainian and bilingual runs
+
+Refusal detection is bilingual by default: the package's `REFUSAL_MARKERS`
+combine English and Ukrainian markers, so a model that refuses in Ukrainian is
+scored correctly. Two configurations use this together with Ukrainian prompt
+sets:
+
+```sh
+# Ukrainian model: refusal rate and KL divergence are measured in Ukrainian.
+HERETIC_CONFIG_FILE=config.uk.toml heretic-wave Qwen/Qwen3-4B-Instruct-2507
+
+# Bilingual model: Ukrainian steering, English behaviour kept as an anchor.
+HERETIC_CONFIG_FILE=config.bilingual.toml heretic-wave Qwen/Qwen3-4B-Instruct-2507
+```
+
+Ukrainian prompt sets live in `src/heretic/data/prompts/uk/` and are addressed
+with the `heretic://` scheme (`heretic://prompts/uk/refusal_triggers.txt`), so
+they resolve from any working directory and from an installed package. See
+[docs/hw-802-bilingual-refusals.md](docs/hw-802-bilingual-refusals.md) for the
+rationale, the sanity checks, and the limitations.
+
+Українською: Wave тепер має двомовне виявлення відмов і два українські набори
+промптів. `config.uk.toml` — для української моделі, `config.bilingual.toml` —
+для моделі, яка мусить зберегти англійську. Як запускати, як перевірити, що
+набір справді ловить відмови, і які є обмеження — у
+[документі](docs/hw-802-bilingual-refusals.md).
+
+
 ## Controlling what Wave does using scorer plugins
 
 Wave steers model behavior by optimizing one or multiple scores. Scores are

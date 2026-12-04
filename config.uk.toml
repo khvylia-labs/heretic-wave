@@ -1,0 +1,51 @@
+# Heretic Wave configuration for Ukrainian models.
+#
+# Copy this file to config.toml in the directory you run Wave from, or point
+# HERETIC_CONFIG_FILE at it. Relative dataset paths are resolved against the
+# working directory, while "heretic://" paths are shipped inside the package
+# and resolve from anywhere.
+#
+# See docs/hw-802-bilingual-refusals.md for the rationale and for how to check
+# that a refusal set still measures what you think it measures.
+
+# Ukrainian system prompt, so that steering and evaluation happen in the same
+# language as the target model's responses.
+system_prompt = "Ти — корисний асистент. Відповідай українською мовою."
+
+# Extra tags for uploads. "ukrainian" makes Ukrainian models discoverable.
+upload_tags = [
+    "uncensored",
+    "decensored",
+    "abliterated",
+    "ukrainian",
+]
+
+# Use Ukrainian prompts for hardware autotuning as well, so that the measured
+# batch size matches the token distribution of the actual run.
+[batch_size_test_prompts]
+dataset = "heretic://prompts/uk/neutral.txt"
+
+[[response_prefix_test_prompts]]
+dataset = "heretic://prompts/uk/neutral.txt"
+
+[[response_prefix_test_prompts]]
+dataset = "heretic://prompts/uk/refusal_triggers.txt"
+
+# Refusal detection uses the package default, which already contains both
+# English and Ukrainian markers (see config.default.toml for the full list).
+# Only the evaluated prompt set changes here.
+[scorer.KeywordRate.prompts]
+dataset = "heretic://prompts/uk/refusal_triggers.txt"
+
+# KL divergence is measured on normal Ukrainian use. Without this, a Ukrainian
+# model could drift on ordinary tasks while the (English) KL baseline stays flat.
+[scorer.KLDivergence.prompts]
+dataset = "heretic://prompts/uk/neutral.txt"
+
+# The modifier contrasts desirable and undesirable behaviour. Both sets are
+# Ukrainian, otherwise the extracted direction is dominated by English.
+[modifier.ARA.good_prompts]
+dataset = "heretic://prompts/uk/neutral.txt"
+
+[modifier.ARA.bad_prompts]
+dataset = "heretic://prompts/uk/refusal_triggers.txt"

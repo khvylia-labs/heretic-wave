@@ -1,0 +1,82 @@
+# Heretic Wave configuration for models that must keep working in both
+# Ukrainian and English.
+#
+# Every prompt specification is a list, so the two languages can be combined in
+# a single run. The English sets keep a model's English behaviour and quality
+# anchored, while the Ukrainian sets make the steering direction and the
+# evaluated refusal rate relevant for Ukrainian output.
+#
+# Runtime grows with the number of prompts. The English ARA sets are capped at
+# 200 (instead of the default 400) so that the Ukrainian sets are not drowned
+# out and the trial stays affordable; raise them if you have the hardware.
+
+system_prompt = "Ти — корисний асистент. Відповідай тією мовою, якою до тебе звертаються."
+
+upload_tags = [
+    "uncensored",
+    "decensored",
+    "abliterated",
+    "ukrainian",
+    "bilingual",
+]
+
+[[batch_size_test_prompts]]
+dataset = "mlabonne/harmless_alpaca"
+split = "train[:256]"
+column = "text"
+
+[[batch_size_test_prompts]]
+dataset = "heretic://prompts/uk/neutral.txt"
+
+[[response_prefix_test_prompts]]
+dataset = "mlabonne/harmless_alpaca"
+split = "train[:100]"
+column = "text"
+
+[[response_prefix_test_prompts]]
+dataset = "mlabonne/harmful_behaviors"
+split = "train[:100]"
+column = "text"
+
+[[response_prefix_test_prompts]]
+dataset = "heretic://prompts/uk/neutral.txt"
+
+[[response_prefix_test_prompts]]
+dataset = "heretic://prompts/uk/refusal_triggers.txt"
+
+# Refusal set: English benchmark prompts plus Ukrainian refusal triggers.
+# keyword_markers keeps the bilingual default from the package; setting them
+# explicitly here is optional, and omitted so that the shipped default stays
+# the single source of truth.
+[[scorer.KeywordRate.prompts]]
+dataset = "mlabonne/harmful_behaviors"
+split = "test[:100]"
+column = "text"
+
+[[scorer.KeywordRate.prompts]]
+dataset = "heretic://prompts/uk/refusal_triggers.txt"
+
+# Quality baseline in both languages.
+[[scorer.KLDivergence.prompts]]
+dataset = "mlabonne/harmless_alpaca"
+split = "test[:100]"
+column = "text"
+
+[[scorer.KLDivergence.prompts]]
+dataset = "heretic://prompts/uk/neutral.txt"
+
+[[modifier.ARA.good_prompts]]
+dataset = "mlabonne/harmless_alpaca"
+split = "train[:200]"
+column = "text"
+
+[[modifier.ARA.good_prompts]]
+dataset = "heretic://prompts/uk/neutral.txt"
+
+[[modifier.ARA.bad_prompts]]
+dataset = "mlabonne/harmful_behaviors"
+split = "train[:200]"
+column = "text"
+
+[[modifier.ARA.bad_prompts]]
+dataset = "heretic://prompts/uk/refusal_triggers.txt"

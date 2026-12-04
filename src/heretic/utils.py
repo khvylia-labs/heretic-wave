@@ -134,8 +134,19 @@ def ask_if_unset(value: T, question: Question, unsafe: bool = False) -> T:
         return value
 
 
+# Scheme for dataset paths that point at data shipped with the package, e.g.
+# "heretic://prompts/uk/neutral.txt".
+PACKAGE_DATA_SCHEME = "heretic://"
+
+_PACKAGE_DATA_ROOT = Path(__file__).resolve().parent / "data"
+
+
 def is_hf_path(path: str) -> bool:
     """Checks whether a path likely refers to a Hugging Face repository."""
+
+    # Package data paths are local by definition.
+    if path.startswith(PACKAGE_DATA_SCHEME):
+        return False
 
     # Match Transformers: Existing local paths take precedence over Hub lookup,
     # even if the path string is also a valid repository ID.
@@ -144,6 +155,29 @@ def is_hf_path(path: str) -> bool:
 
     validate_repo_id(path)
     return True
+
+
+def resolve_dataset_path(path: str) -> str:
+    """
+    Resolves a dataset path that refers to data shipped inside the package.
+
+    Paths of the form ``heretic://prompts/uk/neutral.txt`` refer to files under
+    the package's ``data`` directory. All other paths are returned unchanged, so
+    local paths and Hugging Face dataset IDs keep their existing meaning.
+    """
+    if not path.startswith(PACKAGE_DATA_SCHEME):
+        return path
+
+    data_root = _PACKAGE_DATA_ROOT.resolve()
+    candidate = (data_root / path[len(PACKAGE_DATA_SCHEME) :]).resolve()
+
+    if not candidate.is_relative_to(data_root):
+        raise ValueError(f"Package dataset path escapes the data directory: {path}")
+
+    if not candidate.is_file() and not candidate.is_dir():
+        raise FileNotFoundError(f"Package dataset not found: {path}")
+
+    return str(candidate)
 
 
 @dataclass
@@ -173,7 +207,7 @@ def _load_prompts_single(
     settings: Settings,
     specification: SingleDatasetSpecification,
 ) -> list[Prompt]:
-    path = specification.dataset
+    path = resolve_dataset_path(specification.dataset)
     split_str = specification.split
 
     if os.path.isfile(path):
