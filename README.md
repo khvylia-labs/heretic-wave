@@ -158,7 +158,9 @@ reports how often it refuses on the same set, without a GPU. See
 [docs/hw-803-refusal-probe.md](docs/hw-803-refusal-probe.md) for the rationale,
 the sanity checks, and the limitations, and
 [docs/hw-804-fixing-refusals.md](docs/hw-804-fixing-refusals.md) for why a model
-refuses and for the routes to an actually decensored model.
+refuses and for the routes to an actually decensored model, and
+[docs/hw-805-quality-pilots.md](docs/hw-805-quality-pilots.md) for the first
+measured quality comparison of stock and abliterated models.
 
 Українською: Wave тепер має двомовне виявлення відмов і два українські набори
 промптів. `config.uk.toml` — для української моделі, `config.bilingual.toml` —
