@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2025-2026  Philipp Emanuel Weidmann <pew@worldwidemann.com> + contributors
 
+import builtins
 import os
 import sys
 
@@ -105,9 +106,11 @@ def _run_lightweight_cli_modes() -> None:
             _PRELOADED_SETTINGS if _PRELOADED_SETTINGS is not None else Settings()
         )
     except ValidationError as error:
-        print(f"Configuration contains {error.error_count()} errors:", file=sys.stderr)
+        builtins.print(
+            f"Configuration contains {error.error_count()} errors:", file=sys.stderr
+        )
         for details in error.errors():
-            print(f"{details['loc'][0]}: {details['msg']}", file=sys.stderr)
+            builtins.print(f"{details['loc'][0]}: {details['msg']}", file=sys.stderr)
         if reporter is not None:
             reporter.emit(
                 "configuration.failed",
@@ -120,7 +123,9 @@ def _run_lightweight_cli_modes() -> None:
         if error.code in (None, 0):
             raise
         message = str(error.code)
-        print(f"Configuration or command-line error: {message}", file=sys.stderr)
+        builtins.print(
+            f"Configuration or command-line error: {message}", file=sys.stderr
+        )
         if reporter is not None:
             reporter.emit(
                 "configuration.failed",
@@ -136,7 +141,7 @@ def _run_lightweight_cli_modes() -> None:
 
     if settings.check_config:
         message_stream = sys.stderr if reporter is not None else sys.stdout
-        print("Configuration is valid.", file=message_stream)
+        builtins.print("Configuration is valid.", file=message_stream)
         if reporter is not None:
             reporter.emit(
                 "configuration.valid",
@@ -148,7 +153,7 @@ def _run_lightweight_cli_modes() -> None:
 
     if settings.dry_run:
         message_stream = sys.stderr if reporter is not None else sys.stdout
-        print(
+        builtins.print(
             "Synthetic run only; no model is loaded and no files are written.",
             file=message_stream,
         )
@@ -158,7 +163,7 @@ def _run_lightweight_cli_modes() -> None:
 
     reason = _non_interactive_preflight_error(settings)
     if reason is not None:
-        print(reason, file=sys.stderr)
+        builtins.print(reason, file=sys.stderr)
         if reporter is not None:
             reporter.emit("run.failed", "preflight", "failed", error=reason)
         raise SystemExit(2)
@@ -450,6 +455,9 @@ def obtain_export_strategy(
     Provides info to the user if the model is quantized on memory use.
     Returns an export strategy, or None if cancelled.
     """
+
+    if settings.export_strategy is not None:
+        return settings.export_strategy
 
     if (
         settings.quantization == QuantizationMethod.BNB_4BIT
@@ -748,7 +756,9 @@ def _run() -> int:
             "damaged; it was preserved for diagnosis."
         )
 
-    lock_obj = JournalFileOpenLock(study_checkpoint_file)
+    # Optuna must use a different lock file from CheckpointRunLock, which is
+    # held throughout this run and left in place for subsequent runs.
+    lock_obj = JournalFileOpenLock(f"{study_checkpoint_file}.optuna")
     backend = JournalFileBackend(study_checkpoint_file, lock_obj=lock_obj)
     storage = JournalStorage(backend)
 
@@ -861,17 +871,20 @@ def _run() -> int:
         if settings.checkpoint_action is None:
             print()
 
-        action = ask_if_unset(
-            settings.checkpoint_action,
-            questionary.select(
-                "How would you like to proceed?",
-                choices=choices,
-                style=Style([("highlighted", "reverse")]),
-            ),
-        )
+        if settings.checkpoint_action is not None:
+            action = settings.checkpoint_action
+        else:
+            action = ask_if_unset(
+                None,
+                questionary.select(
+                    "How would you like to proceed?",
+                    choices=choices,
+                    style=Style([("highlighted", "reverse")]),
+                ),
+            )
 
         if action is None or action == "":
-            return
+            return 0
 
         if action == "continue":
             attrs = existing_study.user_attrs
@@ -1524,19 +1537,18 @@ def _run() -> int:
                     print()
                     print("Restoring model from reproduction information...")
                 else:
-                    if settings.trial_index is None:
+                    if settings.trial_index is not None:
+                        trial = sorted_trials[settings.trial_index]
+                    else:
                         print()
-
-                    trial = ask_if_unset(
-                        None
-                        if settings.trial_index is None
-                        else sorted_trials[settings.trial_index],
-                        questionary.select(
-                            "Which trial do you want to use?",
-                            choices=choices,
-                            style=Style([("highlighted", "reverse")]),
-                        ),
-                    )
+                        trial = ask_if_unset(
+                            None,
+                            questionary.select(
+                                "Which trial do you want to use?",
+                                choices=choices,
+                                style=Style([("highlighted", "reverse")]),
+                            ),
+                        )
 
                     if trial is None or trial == "":
                         return tuple(exports)
@@ -1655,7 +1667,7 @@ def _run() -> int:
                     modifier.reset_model(ctx)
                     print(f"* Modifying model using {modifier_name}...")
                     parameters = modifier.parameters_class.from_dict(
-                        trial.user_attrs["parameters"]  # ty: ignore[unresolved-attribute]
+                        trial.user_attrs["parameters"]
                     )
                     modifier.modify_model(ctx, parameters)
 
@@ -1671,37 +1683,40 @@ def _run() -> int:
                     if settings.model_action is None:
                         print()
 
-                    action = ask_if_unset(
-                        settings.model_action,
-                        questionary.select(
-                            f"What do you want to do with the {settings.modified_model_type} model?",
-                            choices=[
-                                Choice(
-                                    title="Save the model to a local folder",
-                                    value="save",
-                                ),
-                                Choice(
-                                    title="Upload the model to Hugging Face",
-                                    value="upload",
-                                ),
-                                Choice(
-                                    title="Chat with the model",
-                                    value="chat",
-                                ),
-                                Choice(
-                                    title="Benchmark the model",
-                                    value="benchmark",
-                                ),
-                                Choice(
-                                    title="Exit program"
-                                    if reproduction_mode
-                                    else "Return to the trial selection menu",
-                                    value="",
-                                ),
-                            ],
-                            style=Style([("highlighted", "reverse")]),
-                        ),
-                    )
+                    if settings.model_action is not None:
+                        action = settings.model_action
+                    else:
+                        action = ask_if_unset(
+                            None,
+                            questionary.select(
+                                f"What do you want to do with the {settings.modified_model_type} model?",
+                                choices=[
+                                    Choice(
+                                        title="Save the model to a local folder",
+                                        value="save",
+                                    ),
+                                    Choice(
+                                        title="Upload the model to Hugging Face",
+                                        value="upload",
+                                    ),
+                                    Choice(
+                                        title="Chat with the model",
+                                        value="chat",
+                                    ),
+                                    Choice(
+                                        title="Benchmark the model",
+                                        value="benchmark",
+                                    ),
+                                    Choice(
+                                        title="Exit program"
+                                        if reproduction_mode
+                                        else "Return to the trial selection menu",
+                                        value="",
+                                    ),
+                                ],
+                                style=Style([("highlighted", "reverse")]),
+                            ),
+                        )
 
                     if action is None or action == "":
                         if reproduction_mode:
@@ -1715,13 +1730,16 @@ def _run() -> int:
                     try:
                         match action:
                             case "save":
-                                save_directory = ask_if_unset(
-                                    settings.save_directory,
-                                    questionary.path(
-                                        "Path to the folder:",
-                                        only_directories=True,
-                                    ),
-                                )
+                                if settings.save_directory is None:
+                                    save_directory = ask_if_unset(
+                                        None,
+                                        questionary.path(
+                                            "Path to the folder:",
+                                            only_directories=True,
+                                        ),
+                                    )
+                                else:
+                                    save_directory = settings.save_directory
                                 if not save_directory:
                                     continue
 
@@ -1906,7 +1924,7 @@ def _run() -> int:
                                 if strategy == ExportStrategy.ADAPTER:
                                     print("Uploading LoRA adapter...")
                                     model.model.push_to_hub(
-                                        repo_id,  # ty: ignore[invalid-argument-type]
+                                        repo_id,
                                         private=private,
                                         max_shard_size=settings.max_shard_size,
                                         token=token,
@@ -1915,7 +1933,7 @@ def _run() -> int:
                                     print("Uploading merged model...")
                                     merged_model = model.get_merged_model()
                                     merged_model.push_to_hub(
-                                        repo_id,  # ty: ignore[invalid-argument-type]
+                                        repo_id,
                                         private=private,
                                         max_shard_size=settings.max_shard_size,
                                         token=token,
@@ -2343,7 +2361,7 @@ def main() -> int:
         print = original_print
         ask_if_unset = original_ask_if_unset
         for module, module_print in original_module_prints.items():
-            module.print = module_print
+            vars(module)["print"] = module_print
         _event_reporter = previous_reporter
         _event_output_enabled = previous_event_output_enabled
 
