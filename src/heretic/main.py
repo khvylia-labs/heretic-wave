@@ -2250,6 +2250,12 @@ def _run() -> int:
                             print(f"[red]Error:\n{formatted}[/]")
                         else:
                             print(f"[red]Error: {formatted}[/]")
+
+                        # Interactive runs can return to the trial menu and try
+                        # again. A non-interactive run cannot, so a failed export
+                        # must not look like a successful run to the caller.
+                        if settings.non_interactive:
+                            raise
         return tuple(exports)
 
     engine_result = run_engine(

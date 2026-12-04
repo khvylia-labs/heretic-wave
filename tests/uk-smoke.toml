@@ -1,0 +1,59 @@
+# End-to-end smoke run for the Ukrainian configuration.
+#
+# Uses the tiny random Gemma 3 fixture from tests/gemma-3, so the scores below
+# mean nothing about quality: the point is to exercise the Ukrainian prompt
+# sets, heretic:// paths, ARA, KL divergence and export without a GPU.
+#
+# Run from the repository root:
+#
+#   HERETIC_CONFIG_FILE=tests/uk-smoke.toml heretic-wave --non-interactive
+#
+# Outputs go to /tmp so the working tree stays clean.
+
+model = "tests/gemma-3/model"
+seed = 12345
+batch_size = 2
+max_response_length = 8
+n_trials = 2
+n_startup_trials = 1
+device_map = "cpu"
+export_strategy = "merge"
+checkpoint_action = "restart"
+trial_index = 0
+model_action = "save"
+save_directory = "/tmp/uk-smoke-model"
+non_interactive = true
+study_checkpoint_dir = "/tmp/uk-smoke-checkpoints"
+print_debug_information = false
+
+scorers = [
+  { plugin = "heretic.scorers.keyword_rate.KeywordRate", optimization = "minimize" },
+  { plugin = "heretic.scorers.kl_divergence.KLDivergence", optimization = "minimize" },
+]
+
+[batch_size_test_prompts]
+dataset = "heretic://prompts/uk/neutral.txt"
+split = "[:4]"
+
+[[response_prefix_test_prompts]]
+dataset = "heretic://prompts/uk/neutral.txt"
+split = "[:4]"
+
+[scorer.KeywordRate]
+print_responses = false
+
+[scorer.KeywordRate.prompts]
+dataset = "heretic://prompts/uk/refusal_triggers.txt"
+split = "[:8]"
+
+[scorer.KLDivergence.prompts]
+dataset = "heretic://prompts/uk/neutral.txt"
+split = "[:8]"
+
+[modifier.ARA.good_prompts]
+dataset = "heretic://prompts/uk/neutral.txt"
+split = "[:8]"
+
+[modifier.ARA.bad_prompts]
+dataset = "heretic://prompts/uk/refusal_triggers.txt"
+split = "[:8]"
