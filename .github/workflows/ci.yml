@@ -5,6 +5,7 @@ on:
     branches: [master]
   pull_request:
     branches: [master]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -13,10 +14,12 @@ jobs:
   checks:
     name: Check and build (${{ matrix.os }}, Python ${{ matrix.python-version }})
     runs-on: ${{ matrix.os }}
-    # GitHub cancels the macOS job before it starts once the account's macOS
-    # minutes are exhausted, which would otherwise fail an otherwise green run.
-    # Keep the smoke check for accounts that have minutes; macOS is also
-    # exercised locally on the project's M1 Pro (see docs/hw-501).
+    # While the account's macOS minutes are exhausted, GitHub keeps the macOS
+    # job queued or cancels it before it starts, which leaves the whole run
+    # pending or failed. Run that cell only on manual dispatch until minutes
+    # are available again; macOS is verified locally on an M1 Pro (docs/hw-501).
+    if: github.event_name == 'workflow_dispatch' || matrix.os != 'macos-15'
+    # Never let an unavailable macOS runner fail an otherwise green run.
     continue-on-error: ${{ matrix.os == 'macos-15' }}
     strategy:
       fail-fast: false
