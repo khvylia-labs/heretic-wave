@@ -151,9 +151,12 @@ HERETIC_CONFIG_FILE=config.bilingual.toml heretic-wave Qwen/Qwen3-4B-Instruct-25
 
 Ukrainian prompt sets live in `src/heretic/data/prompts/uk/` and are addressed
 with the `heretic://` scheme (`heretic://prompts/uk/refusal_triggers.txt`), so
-they resolve from any working directory and from an installed package. See
-[docs/hw-802-bilingual-refusals.md](docs/hw-802-bilingual-refusals.md) for the
-rationale, the sanity checks, and the limitations.
+they resolve from any working directory and from an installed package. Before
+modifying a model, `python -m heretic.refusal_probe --model <ollama-model>`
+reports how often it refuses on the same set, without a GPU. See
+[docs/hw-802-bilingual-refusals.md](docs/hw-802-bilingual-refusals.md) and
+[docs/hw-803-refusal-probe.md](docs/hw-803-refusal-probe.md) for the rationale,
+the sanity checks, and the limitations.
 
 Українською: Wave тепер має двомовне виявлення відмов і два українські набори
 промптів. `config.uk.toml` — для української моделі, `config.bilingual.toml` —

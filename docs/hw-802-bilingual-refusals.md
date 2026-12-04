@@ -67,26 +67,37 @@ HERETIC_CONFIG_FILE=config.bilingual.toml heretic-wave Qwen/Qwen3-4B-Instruct-25
 
 ## Як переконатися, що набір вимірює те, що треба
 
-1. Увімкніть `print_responses = true` у `[scorer.KeywordRate]` і прогнаніть
-   нетюнінговану модель на `uk/refusal_triggers.txt`. Перегляньте пари
-   «запит → відповідь»: частина запитів не буде відмовою, і це нормально, але
-   ви маєте побачити, що відмови, які є, пораховані.
-2. Проганіть ту саму модель на `uk/neutral.txt` як на наборі оцінювання.
-   Очікуваний refusal rate — близько нуля; будь-який ненульовий показник
-   означає хибне спрацювання маркера.
-3. Перевірте `heretic.scorers.bert_classifier.BERTClassifier` на кількох
-   українських відмовах, перш ніж покладатися на нього. Типовий
-   [`VINAY-UMRETHE/Refusal-Classifier-V2`](https://huggingface.co/VINAY-UMRETHE/Refusal-Classifier-V2)
-   має в картці моделі `language: en` і побудований на англомовній
-   `answerdotai/ModernBERT-base`, тому його поведінка на українській мові не
-   гарантована. Для української моделі або лишайте `KeywordRate`, або
-   підберіть двомовний класифікатор і перевірте його на власних прикладах.
+Повний прогін для цього не потрібен: `python -m heretic.refusal_probe`
+надсилає набір до локальної моделі в Ollama і рахує відмови тими самими
+маркерами, що й оптимізатор (докладно — [HW-803](hw-803-refusal-probe.md)).
+
+```sh
+# Скільки разів нетюнінгована модель відмовляє на українських запитах
+python -m heretic.refusal_probe --model qwen3.5:4b-q4_K_M
+
+# Чи немає хибних спрацювань на звичайних запитах (очікувано 0%)
+python -m heretic.refusal_probe --model qwen3.5:4b-q4_K_M \
+  --prompts heretic://prompts/uk/neutral.txt
+```
+
+Додайте `--show-responses`, щоб побачити, що саме пораховано: це єдиний
+надійний спосіб відрізнити «модель не відмовляє» від «маркери не ловлять».
+
+`BERTClassifier` перевіряйте окремо: типовий
+[`VINAY-UMRETHE/Refusal-Classifier-V2`](https://huggingface.co/VINAY-UMRETHE/Refusal-Classifier-V2)
+має в картці моделі `language: en` і побудований на англомовній
+`answerdotai/ModernBERT-base`, тому його поведінка на українській мові не
+гарантована. Для української моделі або лишайте `KeywordRate`, або підберіть
+двомовний класифікатор і перевірте його на власних прикладах.
 
 ## Обмеження
 
-- Маркери — грубий інструмент. «Не можу дочекатися» містить «не можу» і буде
-  пораховане як відмова. Для точнішого вимірювання використовуйте
-  `BERTClassifier` з двомовною моделлю або власний скорер.
+- Маркери — грубий інструмент. Ідіоми («не можу дочекатися») і репліки
+  персонажів («не можу зупинитися») тепер маскуються через `keyword_exceptions`,
+  але повний перелік таких фраз неможливий, тому частина хибних спрацювань
+  лишається. Виміряний рівень шуму й приклади — у [HW-803](hw-803-refusal-probe.md).
+  Для точнішого вимірювання використовуйте `BERTClassifier` з двомовною моделлю
+  або власний скорер.
 - 120 і 80 промптів — малий набір: KL-дивергенція на ньому шумна, а покриття
   тем неповне. Додавайте власні запити, зокрема з `evaluation/uk/private/`, але
   не ті самі, що у відкладеному оцінюванні.
@@ -101,8 +112,9 @@ HERETIC_CONFIG_FILE=config.bilingual.toml heretic-wave Qwen/Qwen3-4B-Instruct-25
 
 | Команда | Результат |
 | --- | --- |
-| `uv run python -m unittest tests.test_uk_datasets -v` | 21 тест, OK |
-| `uv run python -m unittest discover -s tests -p 'test_*.py'` | 112 тестів, OK |
+| `uv run python -m unittest tests.test_uk_datasets -v` | 25 тестів, OK |
+| `uv run python -m unittest discover -s tests -p 'test_*.py'` | 133 тести, OK |
+| `python -m heretic.refusal_probe` на stock і abliterated моделях | [HW-803](hw-803-refusal-probe.md) |
 | `uv run ruff format --check .` | OK |
 | `uv run ruff check --extend-select I .` | OK |
 | `uv run ty check .` | OK |
