@@ -14,27 +14,22 @@ jobs:
   checks:
     name: Check and build (${{ matrix.os }}, Python ${{ matrix.python-version }})
     runs-on: ${{ matrix.os }}
-    # While the account's macOS minutes are exhausted, GitHub keeps the macOS
-    # job queued or cancels it before it starts, which leaves the whole run
-    # pending or failed. Run that cell only on manual dispatch until minutes
-    # are available again; macOS is verified locally on an M1 Pro (docs/hw-501).
-    if: github.event_name == 'workflow_dispatch' || matrix.os != 'macos-15'
-    # Never let an unavailable macOS runner fail an otherwise green run.
-    continue-on-error: ${{ matrix.os == 'macos-15' }}
+    # The macOS cell is disabled while the account's macOS minutes are
+    # exhausted: GitHub either leaves the job queued forever or cancels it
+    # before it starts, which blocks the whole run. macOS is verified locally
+    # on an M1 Pro (docs/hw-501); re-add the cell when minutes are available.
     strategy:
       fail-fast: false
       matrix:
         include:
           # Exercise the declared minimum, the locally verified version, and the newest
-          # declared version on Linux; keep an arm64 macOS install/CLI smoke check too.
+          # declared version.
           - os: ubuntu-24.04
             python-version: "3.10"
           - os: ubuntu-24.04
             python-version: "3.12"
           - os: ubuntu-24.04
             python-version: "3.15"
-          - os: macos-15
-            python-version: "3.12"
 
     steps:
       - name: Check out code
