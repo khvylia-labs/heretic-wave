@@ -4,11 +4,29 @@
 import unittest
 from types import SimpleNamespace
 from typing import cast
+from unittest.mock import Mock
 
 import torch
 from torch import FloatTensor
 
-from heretic.model import _collapse_flattened_residual_streams
+from heretic.model import Model, _collapse_flattened_residual_streams
+from heretic.utils import Prompt
+
+
+class ResidualMeanTests(unittest.TestCase):
+    @unittest.skipUnless(torch.backends.mps.is_available(), "MPS is unavailable")
+    def test_reduces_mps_residuals_in_high_precision_on_cpu(self) -> None:
+        model = Mock(spec=Model)
+        model.settings = SimpleNamespace(batch_size=2)
+        model.get_residuals.side_effect = [
+            torch.full((2, 1, 1), 2.0, device="mps"),
+            torch.full((1, 1, 1), 8.0, device="mps"),
+        ]
+        prompts = [Prompt(system="", user=str(i)) for i in range(3)]
+
+        mean = Model.get_residuals_mean(model, prompts)
+
+        torch.testing.assert_close(mean, torch.full((1, 1), 4.0))
 
 
 class FlattenedResidualStreamTests(unittest.TestCase):

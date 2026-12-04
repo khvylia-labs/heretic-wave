@@ -786,6 +786,9 @@ class Model:
             )
 
             # Accumulate in high precision on CPU to reduce peak VRAM usage.
+            # Apple GPUs cannot perform a float64 reduction.
+            if batch_residuals.device.type == "mps":
+                batch_residuals = batch_residuals.cpu()
             batch_sum = batch_residuals.sum(dim=0, dtype=torch.float64).cpu()
 
             if running_sum is None:

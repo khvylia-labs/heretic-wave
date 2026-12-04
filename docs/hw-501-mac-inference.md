@@ -56,3 +56,14 @@ For each context, unload with `POST /api/generate` and `{"model":"qwen3.5:4b-q4_
 ```
 
 Use 4096 for the second context and repeat both pairs three times. One response was “Бібліотека відкривається в суботу о 10:00. Після 14:00 у читальні почне діяти режим тихого читання.”
+
+## Modifying weights on Apple Silicon
+
+Wave completed two trials and a merged export on the cached tiny Gemma 3 fixture with `device_map = "mps"` and `dtypes = ["float16"]`. With PyTorch 2.14.1, the Transformers async loader crashed while moving weights to Metal. Set these variables before starting Wave:
+
+```sh
+export HF_DEACTIVATE_ASYNC_LOAD=1
+export PYTORCH_ENABLE_MPS_FALLBACK=1
+```
+
+Use the same environment for optimization and export. Wave reduces MPS residual batches on the CPU in float64. The full-precision Qwen3.5 4B trial on the 16 GiB Mac loaded its weights but drove swap usage to about 18 GiB during the first generation. The trial was stopped. The offline GGUF inference measurements above still apply to the quantized stock model.
