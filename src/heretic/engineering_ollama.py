@@ -4,6 +4,9 @@ import argparse
 import hashlib
 import json
 import platform
+import os
+from functools import partial
+from urllib.parse import urlsplit
 import time
 from pathlib import Path
 from urllib.request import Request, build_opener, ProxyHandler, HTTPRedirectHandler
@@ -17,16 +20,38 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 
-def api(path, payload=None):
+def api(path, payload=None, *, host="http://127.0.0.1:11434", timeout=120):
     opener = build_opener(ProxyHandler({}), NoRedirect())
     data = None if payload is None else json.dumps(payload).encode()
-    req = Request("http://127.0.0.1:11434/api/" + path, data=data,
+    req = Request(host + "/api/" + path, data=data,
                   headers={"Content-Type": "application/json"})
-    with opener.open(req, timeout=120) as response:
+    with opener.open(req, timeout=timeout) as response:
         raw = response.read(4_000_001)
     if len(raw) > 4_000_000:
         raise ValueError("Oversized Ollama response")
     return json.loads(raw)
+
+
+def select_host(model, hosts, request=api):
+    for raw in dict.fromkeys(hosts):
+        host = raw.strip().rstrip("/")
+        if not host:
+            continue
+        if "://" not in host:
+            host = "http://" + host
+        parsed = urlsplit(host)
+        if (parsed.scheme not in {"http", "https"} or not parsed.hostname
+                or parsed.username or parsed.password or parsed.path
+                or parsed.query or parsed.fragment):
+            raise ValueError("Invalid Ollama endpoint")
+        try:
+            tags = request("tags", host=host, timeout=3)
+            if any(m.get("name") == model and m.get("digest")
+                   for m in tags["models"]):
+                return host
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+    raise ValueError("No reachable Ollama endpoint has the requested model")
 
 
 def run(cases, model, seed, request=api):
@@ -71,12 +96,21 @@ def main():
     parser.add_argument("--cases", type=Path, required=True)
     parser.add_argument("--model", required=True)
     parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--host", action="append", help="Ordered endpoint; repeat for fallback")
     args = parser.parse_args()
     before = hashlib.sha256(args.cases.read_bytes()).hexdigest()
     cases = load_jsonl(args.cases)
     if before != hashlib.sha256(args.cases.read_bytes()).hexdigest():
         parser.error("Dataset changed while loading")
-    report = run(cases, args.model, args.seed)
+    hosts = args.host or ["http://127.0.0.1:11434",
+                          *os.environ.get("HERETIC_OLLAMA_HOSTS", "").split(","),
+                          os.environ.get("OLLAMA_HOST", "")]
+    try:
+        host = select_host(args.model, hosts)
+    except ValueError as exc:
+        parser.error(str(exc))
+    report = run(cases, args.model, args.seed, partial(api, host=host))
+    report["ollama_host"] = host
     report["dataset_sha256"] = before
     print(json.dumps(report, indent=2, allow_nan=False))
 
