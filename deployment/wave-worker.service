@@ -1,0 +1,15 @@
+[Unit]
+Description=Wave engineering benchmark worker
+After=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/projects/heretic-wave
+ExecStart=%h/projects/heretic-wave/.venv/bin/python -m heretic.engineering_worker --db %h/wave-results/jobs.db --host http://127.0.0.1:11434
+Restart=on-failure
+RestartSec=10
+NoNewPrivileges=true
+UMask=0077
+
+[Install]
+WantedBy=default.target
