@@ -8,6 +8,7 @@ import os
 from functools import partial
 from urllib.parse import urlsplit
 import time
+import sys
 from pathlib import Path
 from urllib.request import Request, build_opener, ProxyHandler, HTTPRedirectHandler
 from urllib.error import URLError
@@ -61,7 +62,8 @@ def run(cases, model, seed, request=api, num_predict=1024):
         raise ValueError("Use an installed model's exact name including tag")
     digest = matches[0]["digest"]
     answers, metrics = {}, []
-    for key, case in cases.items():
+    for index, (key, case) in enumerate(cases.items(), 1):
+        print(f'[{model}] {index}/{len(cases)} {key}', file=sys.stderr, flush=True)
         prompt = case.get("prompt")
         if not isinstance(prompt, str) or not prompt.strip():
             raise ValueError("Missing prompt: " + key)
