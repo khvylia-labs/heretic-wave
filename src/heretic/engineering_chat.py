@@ -28,15 +28,20 @@ def main():
         for question, raw in db.execute(
             "SELECT question,response FROM exchanges WHERE session=? ORDER BY id DESC LIMIT 5",
             (args.session,)).fetchall()[::-1]:
-            print("Q:", question, "\nA:", json.loads(raw).get("answer"))
+            print("Q:", question, "\nA:", str(json.loads(raw).get("answer")).encode("utf-8", errors="replace").decode("utf-8"))
         while True:
             try:
                 question = input("Wave> ").strip()
             except (EOFError, KeyboardInterrupt):
                 break
-            if question == "/exit":
+            if question in {"/exit", "/quit", ":q"}:
                 break
             if not question:
+                continue
+            try:
+                question.encode("utf-8")
+            except UnicodeEncodeError:
+                print("Invalid terminal encoding; use UTF-8 and retry.")
                 continue
             try:
                 result = ask(knowledge, question, args.model, partial(api, host=host))
@@ -45,8 +50,8 @@ def main():
                 continue
             with db:
                 db.execute("INSERT INTO exchanges(session,model,host,question,response) VALUES(?,?,?,?,?)",
-                           (args.session,args.model,host,question,json.dumps(result,ensure_ascii=False)))
-            print(result.get("answer") or "No matching sources")
+                           (args.session,args.model,host,question,json.dumps(result,ensure_ascii=True)))
+            print((result.get("answer") or "No matching sources").encode("utf-8", errors="replace").decode("utf-8"))
             for source in result["sources"]:
                 print("Source:", source["source"], source["ordinal"])
 
