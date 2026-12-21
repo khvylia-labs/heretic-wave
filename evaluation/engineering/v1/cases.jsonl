@@ -1,0 +1,6 @@
+{"id":"eng-dsp-01","kind":"exact_text","category":"dsp","expected":"1000"}
+{"id":"eng-dsp-02","kind":"exact_text","category":"dsp","expected":"500"}
+{"id":"eng-dsp-03","kind":"exact_text","category":"dsp","expected":"16"}
+{"id":"eng-embedded-01","kind":"exact_text","category":"embedded","expected":"0xFF"}
+{"id":"eng-embedded-02","kind":"exact_text","category":"embedded","expected":"256"}
+{"id":"eng-python-01","kind":"exact_text","category":"programming","expected":"False"}

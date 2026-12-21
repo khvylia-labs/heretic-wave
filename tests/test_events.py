@@ -139,7 +139,10 @@ class JsonlCliTests(unittest.TestCase):
             result = run_cli("--checkpoint-action", "restart", config=config)
 
             self.assertEqual(result.returncode, 1, result.stderr)
-            self.assertIn("was preserved for diagnosis", result.stdout + result.stderr)
+            self.assertIn(
+                "was preserved for diagnosis",
+                " ".join((result.stdout + result.stderr).split()),
+            )
             self.assertEqual(journal.read_bytes(), original_contents)
 
     def test_continue_requires_an_existing_checkpoint(self) -> None:
