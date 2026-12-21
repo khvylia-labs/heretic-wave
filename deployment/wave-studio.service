@@ -1,0 +1,15 @@
+[Unit]
+Description=Wave Studio local monitoring
+After=wave-worker.service
+
+[Service]
+Type=simple
+WorkingDirectory=%h/projects/heretic-wave
+ExecStart=%h/projects/heretic-wave/.venv/bin/python -m heretic.engineering_studio --db %h/wave-results/jobs.db --port 18765
+Restart=on-failure
+RestartSec=10
+NoNewPrivileges=true
+UMask=0077
+
+[Install]
+WantedBy=default.target
