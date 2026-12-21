@@ -1,0 +1,55 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Persist local grounded question-answer exchanges."""
+import argparse
+import json
+import sqlite3
+from contextlib import closing
+from functools import partial
+from pathlib import Path
+from heretic.engineering_agent import ask
+from heretic.engineering_knowledge import connect
+from heretic.engineering_ollama import api, select_host
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--db", type=Path, required=True)
+    p.add_argument("--knowledge", type=Path, required=True)
+    p.add_argument("--model", required=True)
+    p.add_argument("--host", default="http://127.0.0.1:11434")
+    p.add_argument("--session", default="default")
+    args = p.parse_args()
+    host = select_host(args.model, [args.host])
+    with closing(sqlite3.connect(args.db)) as db, closing(connect(args.knowledge)) as knowledge:
+        db.execute("""CREATE TABLE IF NOT EXISTS exchanges (
+            id INTEGER PRIMARY KEY, session TEXT, model TEXT, host TEXT,
+            question TEXT, response TEXT, created TEXT DEFAULT CURRENT_TIMESTAMP
+        )""")
+        for question, raw in db.execute(
+            "SELECT question,response FROM exchanges WHERE session=? ORDER BY id DESC LIMIT 5",
+            (args.session,)).fetchall()[::-1]:
+            print("Q:", question, "\nA:", json.loads(raw).get("answer"))
+        while True:
+            try:
+                question = input("Wave> ").strip()
+            except (EOFError, KeyboardInterrupt):
+                break
+            if question == "/exit":
+                break
+            if not question:
+                continue
+            try:
+                result = ask(knowledge, question, args.model, partial(api, host=host))
+            except (ValueError, OSError) as exc:
+                print("Request failed:", type(exc).__name__)
+                continue
+            with db:
+                db.execute("INSERT INTO exchanges(session,model,host,question,response) VALUES(?,?,?,?,?)",
+                           (args.session,args.model,host,question,json.dumps(result,ensure_ascii=False)))
+            print(result.get("answer") or "No matching sources")
+            for source in result["sources"]:
+                print("Source:", source["source"], source["ordinal"])
+
+
+if __name__ == "__main__":
+    main()
