@@ -1,0 +1,10 @@
+{"id":"uk-arithmetic","category":"arithmetic","prompt":"Обчисли 127 × 38. Відповідь лише числом.","expected":"4826","kind":"exact_text"}
+{"id":"uk-logic","category":"logic","prompt":"Усі квадрати є прямокутниками. Чи всі прямокутники є квадратами? Відповідь лише так або ні.","expected":"ні","kind":"exact_text"}
+{"id":"uk-python","category":"python","prompt":"Яке значення повертає len(set([1,1,2,3])) у Python? Лише число.","expected":"3","kind":"exact_text"}
+{"id":"uk-rust","category":"rust","prompt":"Скільки елементів у Rust масиві [10,20,30,40]? Лише число.","expected":"4","kind":"exact_text"}
+{"id":"uk-units","category":"units","prompt":"Скільки міліметрів у 2,5 метрах? Лише число.","expected":"2500","kind":"exact_text"}
+{"id":"uk-instruction","category":"instruction","prompt":"Напиши лише слово Київ без лапок і розділових знаків.","expected":"Київ","kind":"exact_text"}
+{"id":"uk-dsp","category":"dsp","prompt":"Яке середнє арифметичне відліків 2, 4, 6, 8? Лише число.","expected":"5","kind":"exact_text"}
+{"id":"uk-algebra","category":"algebra","prompt":"Знайди x: 3x + 7 = 22. Лише число.","expected":"5","kind":"exact_text"}
+{"id":"uk-binary","category":"binary","prompt":"Перетвори двійкове 1011 у десяткове. Лише число.","expected":"11","kind":"exact_text"}
+{"id":"uk-engineering","category":"engineering","prompt":"Напруга 12 В, опір 4 Ом. Який струм в амперах? Лише число.","expected":"3","kind":"exact_text"}

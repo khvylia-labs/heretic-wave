@@ -8,6 +8,7 @@ import os
 from functools import partial
 from urllib.parse import urlsplit
 import time
+import sys
 from pathlib import Path
 from urllib.request import Request, build_opener, ProxyHandler, HTTPRedirectHandler
 from urllib.error import URLError
@@ -60,8 +61,9 @@ def run(cases, model, seed, request=api, num_predict=1024):
     if len(matches) != 1 or not matches[0].get("digest"):
         raise ValueError("Use an installed model's exact name including tag")
     digest = matches[0]["digest"]
-    answers, metrics = {}, []
-    for key, case in cases.items():
+    answers, metrics, raw_responses = {}, [], {}
+    for index, (key, case) in enumerate(cases.items(), 1):
+        print(f'[{model}] {index}/{len(cases)} {key}', file=sys.stderr, flush=True)
         prompt = case.get("prompt")
         if not isinstance(prompt, str) or not prompt.strip():
             raise ValueError("Missing prompt: " + key)
@@ -73,6 +75,7 @@ def run(cases, model, seed, request=api, num_predict=1024):
             })
             if result.get("done") is not True or not isinstance(result.get("response"), str):
                 raise ValueError("Incomplete generation")
+            raw_responses[key] = result["response"]
             count = result.get("eval_count", 0)
             duration = result.get("eval_duration", 0)
             truncated = result.get("done_reason") == "length"
@@ -93,6 +96,7 @@ def run(cases, model, seed, request=api, num_predict=1024):
             "temperature": 0, "num_predict": num_predict,
             "ollama_version": request("version").get("version"),
             "client_platform": platform.platform(), "metrics": metrics,
+            "raw_responses": raw_responses,
             "evaluation": evaluate(cases, answers),
             "correct_fraction_all": evaluate(cases, answers)["correct"] / len(cases)}
 
