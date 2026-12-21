@@ -2,6 +2,7 @@
 """Execute explicitly queued engineering benchmarks on configured nodes."""
 import argparse
 import hashlib
+import fcntl
 import json
 import time
 from contextlib import closing
@@ -45,13 +46,21 @@ def main():
     p.add_argument("--host", action="append", required=True)
     p.add_argument("--once", action="store_true")
     args = p.parse_args()
-    with closing(connect(args.db)) as db:
-        while True:
-            worked = execute(db, args.root.resolve(), set(args.host))
-            if args.once:
-                break
-            if not worked:
-                time.sleep(5)
+    lock_path = args.db.resolve().with_suffix(args.db.suffix + ".worker.lock")
+    with lock_path.open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            p.exit(1, "Another worker owns this queue\n")
+        with closing(connect(args.db)) as db:
+            with db:
+                db.execute("UPDATE jobs SET state='queued' WHERE state='running'")
+            while True:
+                worked = execute(db, args.root.resolve(), set(args.host))
+                if args.once:
+                    break
+                if not worked:
+                    time.sleep(5)
 
 
 if __name__ == "__main__":
