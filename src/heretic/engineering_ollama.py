@@ -90,10 +90,11 @@ def run(cases, model, seed, request=api, num_predict=1024):
     if not any(m["name"] == model and m.get("digest") == digest for m in final_tags["models"]):
         raise ValueError("Model identity changed during run")
     return {"model": model, "digest": digest, "seed": seed,
-            "temperature": 0, "num_predict": 128,
+            "temperature": 0, "num_predict": num_predict,
             "ollama_version": request("version").get("version"),
             "client_platform": platform.platform(), "metrics": metrics,
-            "evaluation": evaluate(cases, answers)}
+            "evaluation": evaluate(cases, answers),
+            "correct_fraction_all": evaluate(cases, answers)["correct"] / len(cases)}
 
 
 def main():
