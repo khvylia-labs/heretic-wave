@@ -49,10 +49,16 @@ def evaluate(cases: dict[str, dict], responses: dict[str, dict]) -> dict:
     results = []
     for case_id, case in cases.items():
         answer = responses.get(case_id)
-        if case.get("kind") != "exact_text" or not isinstance(case.get("expected"), str):
+        if case.get("kind") not in {"exact_text", "numeric"} or not isinstance(case.get("expected"), str):
             raise ValueError(f"Invalid case: {case_id}")
         if not isinstance(case.get("category"), str) or not case["category"].strip():
             raise ValueError(f"Invalid category: {case_id}")
+        numeric = case["kind"] == "numeric"
+        if numeric:
+            reference = float(case["expected"])
+            tolerance = float(case.get("abs_tol", 0))
+            if not math.isfinite(reference) or not math.isfinite(tolerance) or tolerance < 0:
+                raise ValueError(f"Invalid numeric reference: {case_id}")
         if answer is None:
             outcome = "missing"
         elif not isinstance(answer.get("response"), str):
@@ -62,14 +68,22 @@ def evaluate(cases: dict[str, dict], responses: dict[str, dict]) -> dict:
             actual = answer["response"].strip()
             if not expected:
                 raise ValueError(f"Empty reference: {case_id}")
-            outcome = "correct" if actual == expected else "incorrect"
+            if numeric:
+                try:
+                    value = float(actual)
+                    correct = math.isfinite(value) and math.isclose(value, reference, rel_tol=0, abs_tol=tolerance)
+                except ValueError:
+                    correct = False
+            else:
+                correct = actual == expected
+            outcome = "correct" if correct else "incorrect"
         counts[outcome] += 1
         results.append({"id": case_id, "category": case["category"], "outcome": outcome})
     total = len(cases)
     completed = counts["correct"] + counts["incorrect"]
     return {
         "schema_version": 1,
-        "metric": "exact_text",
+        "metric": "mixed" if any(c["kind"] == "numeric" for c in cases.values()) else "exact_text",
         "total": total,
         "completed": completed,
         "correct": counts["correct"],
