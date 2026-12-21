@@ -1,0 +1,10 @@
+{"id":"math-01","category":"math","prompt":"What is the determinant of [[2,3],[1,4]]? Return only the integer.","expected":"5","kind":"exact_text"}
+{"id":"math-02","category":"math","prompt":"Solve 3x+7=22. Return only x.","expected":"5","kind":"exact_text"}
+{"id":"math-03","category":"math","prompt":"What is the mean of 2,4,6,8? Return only the integer.","expected":"5","kind":"exact_text"}
+{"id":"dsp-01","category":"dsp","prompt":"A synthetic sequence [1,2,3,4] is filtered by a two-sample moving average without padding. Return the first output as a decimal.","expected":"1.5","kind":"exact_text"}
+{"id":"dsp-02","category":"dsp","prompt":"What is the DC coefficient of the unnormalized DFT of [1,2,3,4]? Return only the integer.","expected":"10","kind":"exact_text"}
+{"id":"dsp-03","category":"dsp","prompt":"How many samples are in 0.25 seconds at 8000 samples per second? Return only the integer.","expected":"2000","kind":"exact_text"}
+{"id":"python-01","category":"programming","prompt":"What is len(set([1,1,2,3])) in Python? Return only the integer.","expected":"3","kind":"exact_text"}
+{"id":"rust-01","category":"programming","prompt":"What is the length of the Rust array [2u8,4,6]? Return only the integer.","expected":"3","kind":"exact_text"}
+{"id":"c-01","category":"programming","prompt":"In C, what is 17 % 5 for positive int operands? Return only the integer.","expected":"2","kind":"exact_text"}
+{"id":"eng-01","category":"engineering","prompt":"A 12 V ideal source drives a 6 ohm resistor. Return current in amperes as an integer.","expected":"2","kind":"exact_text"}
