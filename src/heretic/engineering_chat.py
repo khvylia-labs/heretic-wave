@@ -18,6 +18,7 @@ def main():
     p.add_argument("--model", required=True)
     p.add_argument("--host", default="http://127.0.0.1:11434")
     p.add_argument("--session", default="default")
+    p.add_argument("--rag", action="store_true", help="Use document retrieval for every question")
     args = p.parse_args()
     host = select_host(args.model, [args.host])
     with closing(sqlite3.connect(args.db)) as db, closing(connect(args.knowledge)) as knowledge:
@@ -44,7 +45,21 @@ def main():
                 print("Invalid terminal encoding; use UTF-8 and retry.")
                 continue
             try:
-                result = ask(knowledge, question, args.model, partial(api, host=host))
+                if args.rag or question.startswith("/rag "):
+                    result = ask(knowledge, question.removeprefix("/rag "), args.model, partial(api, host=host))
+                else:
+                    messages = []
+                    rows = db.execute("SELECT question,response FROM exchanges WHERE session=? AND model=? ORDER BY id DESC LIMIT 4", (args.session,args.model)).fetchall()
+                    for previous, raw in reversed(rows):
+                        record = json.loads(raw)
+                        if record.get("mode") == "chat" and record.get("answer"):
+                            messages.extend([{"role":"user","content":previous[:4000]}, {"role":"assistant","content":record["answer"][:4000]}])
+                    messages.append({"role":"user","content":question})
+                    reply = api("chat", {"model":args.model,"messages":messages,"stream":False,"options":{"temperature":0.4,"num_predict":1024,"repeat_penalty":1.1}}, host=host)
+                    answer = reply.get("message", {}).get("content")
+                    if reply.get("done") is not True or not isinstance(answer,str):
+                        raise ValueError("Incomplete chat response")
+                    result = {"answer":answer,"sources":[],"mode":"chat","status":"truncated" if reply.get("done_reason")=="length" else "generated"}
             except (ValueError, OSError) as exc:
                 print("Request failed:", type(exc).__name__)
                 continue
