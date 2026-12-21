@@ -54,7 +54,7 @@ def select_host(model, hosts, request=api):
     raise ValueError("No reachable Ollama endpoint has the requested model")
 
 
-def run(cases, model, seed, request=api):
+def run(cases, model, seed, request=api, num_predict=1024):
     tags = request("tags")
     matches = [m for m in tags["models"] if m["name"] == model]
     if len(matches) != 1 or not matches[0].get("digest"):
@@ -69,15 +69,20 @@ def run(cases, model, seed, request=api):
         try:
             result = request("generate", {
                 "model": model, "prompt": prompt, "stream": False,
-                "options": {"temperature": 0, "seed": seed, "num_predict": 128},
+                "options": {"temperature": 0, "seed": seed, "num_predict": num_predict},
             })
             if result.get("done") is not True or not isinstance(result.get("response"), str):
                 raise ValueError("Incomplete generation")
             count = result.get("eval_count", 0)
             duration = result.get("eval_duration", 0)
-            answers[key] = {"response": result["response"]}
+            truncated = result.get("done_reason") == "length"
+            empty = not result["response"].strip()
+            if not truncated and not empty:
+                answers[key] = {"response": result["response"]}
             metrics.append({"id": key, "wall_seconds": time.monotonic()-start,
                             "generated_tokens": count,
+                            "done_reason": result.get("done_reason"),
+                            "truncated": truncated, "empty_response": empty,
                             "tokens_per_second": count*1e9/duration if duration > 0 else None})
         except (URLError, TimeoutError, ValueError) as exc:
             metrics.append({"id": key, "error_type": type(exc).__name__})
@@ -87,7 +92,7 @@ def run(cases, model, seed, request=api):
     return {"model": model, "digest": digest, "seed": seed,
             "temperature": 0, "num_predict": 128,
             "ollama_version": request("version").get("version"),
-            "platform": platform.platform(), "metrics": metrics,
+            "client_platform": platform.platform(), "metrics": metrics,
             "evaluation": evaluate(cases, answers)}
 
 
@@ -96,8 +101,11 @@ def main():
     parser.add_argument("--cases", type=Path, required=True)
     parser.add_argument("--model", required=True)
     parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--num-predict", type=int, default=1024)
     parser.add_argument("--host", action="append", help="Ordered endpoint; repeat for fallback")
     args = parser.parse_args()
+    if not 1 <= args.num_predict <= 8192:
+        parser.error("--num-predict must be between 1 and 8192")
     before = hashlib.sha256(args.cases.read_bytes()).hexdigest()
     cases = load_jsonl(args.cases)
     if before != hashlib.sha256(args.cases.read_bytes()).hexdigest():
@@ -109,7 +117,7 @@ def main():
         host = select_host(args.model, hosts)
     except ValueError as exc:
         parser.error(str(exc))
-    report = run(cases, args.model, args.seed, partial(api, host=host))
+    report = run(cases, args.model, args.seed, partial(api, host=host), num_predict=args.num_predict)
     report["ollama_host"] = host
     report["dataset_sha256"] = before
     print(json.dumps(report, indent=2, allow_nan=False))
