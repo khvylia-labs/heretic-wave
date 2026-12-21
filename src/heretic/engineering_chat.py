@@ -33,6 +33,7 @@ def main():
         while True:
             try:
                 question = input("Wave> ").strip()
+                question = question.encode("utf-8", "surrogateescape").decode("utf-8", "replace")
             except (EOFError, KeyboardInterrupt):
                 break
             if question in {"/exit", "/quit", ":q"}:
@@ -55,18 +56,21 @@ def main():
                         if record.get("mode") == "chat" and record.get("answer"):
                             messages.extend([{"role":"user","content":previous[:4000]}, {"role":"assistant","content":record["answer"][:4000]}])
                     messages.append({"role":"user","content":question})
-                    reply = api("chat", {"model":args.model,"messages":messages,"stream":False,"options":{"temperature":0.4,"num_predict":1024,"repeat_penalty":1.1}}, host=host)
+                    reply = api("chat", {"model":args.model,"messages":messages,"stream":False,"think":False,"options":{"temperature":0.4,"num_predict":4096,"repeat_penalty":1.1}}, host=host)
                     answer = reply.get("message", {}).get("content")
                     if reply.get("done") is not True or not isinstance(answer,str):
                         raise ValueError("Incomplete chat response")
+                    if not answer.strip():
+                        print("Empty model answer; done_reason:", reply.get("done_reason"), "generated tokens:", reply.get("eval_count"))
+                        continue
                     result = {"answer":answer,"sources":[],"mode":"chat","status":"truncated" if reply.get("done_reason")=="length" else "generated"}
             except (ValueError, OSError) as exc:
-                print("Request failed:", type(exc).__name__)
+                print("Request failed:", type(exc).__name__, str(exc))
                 continue
             with db:
                 db.execute("INSERT INTO exchanges(session,model,host,question,response) VALUES(?,?,?,?,?)",
                            (args.session,args.model,host,question,json.dumps(result,ensure_ascii=True)))
-            print((result.get("answer") or "No matching sources").encode("utf-8", errors="replace").decode("utf-8"))
+            print((result.get("answer") or "No matching document sources (RAG)").encode("utf-8", errors="replace").decode("utf-8"))
             for source in result["sources"]:
                 print("Source:", source["source"], source["ordinal"])
 
